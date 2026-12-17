@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/compute"
+	"github.com/databricks/sdk-go/clusterpolicies/v2"
 )
 
 // ClusterPolicyState represents the full state of a Databricks cluster policy.
@@ -42,18 +42,38 @@ func clusterPolicyConfig() dsc.ResourceConfig {
 // test (raw value equality) is sufficient — no Testable is implemented.
 type ClusterPolicyHandler struct{}
 
-func policyToState(p *compute.Policy) ClusterPolicyState {
+func policyToState(p *clusterpolicies.Policy) ClusterPolicyState {
 	state := ClusterPolicyState{
-		PolicyID:                        p.PolicyId,
-		Name:                            p.Name,
-		Definition:                      p.Definition,
-		Description:                     p.Description,
-		MaxClustersPerUser:              p.MaxClustersPerUser,
-		PolicyFamilyID:                  p.PolicyFamilyId,
-		PolicyFamilyDefinitionOverrides: p.PolicyFamilyDefinitionOverrides,
+		PolicyID:                        deref(p.PolicyId),
+		Name:                            deref(p.Name),
+		Definition:                      deref(p.Definition),
+		Description:                     deref(p.Description),
+		MaxClustersPerUser:              deref(p.MaxClustersPerUser),
+		PolicyFamilyID:                  deref(p.PolicyFamilyId),
+		PolicyFamilyDefinitionOverrides: deref(p.PolicyFamilyDefinitionOverrides),
 	}
 	state.SetExist(true)
 	return state
+}
+
+// findClusterPolicyByName returns the policy with the given name, nil when
+// none exists, or an error when the name is ambiguous.
+func findClusterPolicyByName(ctx context.Context, w *clusterpolicies.Client, name string) (*clusterpolicies.Policy, error) {
+	resp, err := w.ListPolicies(ctx, clusterpolicies.ListPoliciesRequest{})
+	if err != nil {
+		return nil, err
+	}
+	var match *clusterpolicies.Policy
+	for i := range resp.Policies {
+		if deref(resp.Policies[i].Name) != name {
+			continue
+		}
+		if match != nil {
+			return nil, fmt.Errorf("there are multiple cluster policies named %q", name)
+		}
+		match = &resp.Policies[i]
+	}
+	return match, nil
 }
 
 func (h *ClusterPolicyHandler) Get(ctx context.Context, in ClusterPolicyState) (ClusterPolicyState, error) {
@@ -61,14 +81,14 @@ func (h *ClusterPolicyHandler) Get(ctx context.Context, in ClusterPolicyState) (
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, clusterpolicies.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	if in.PolicyID != "" {
 		logDebugf(MsgLookup, "ClusterPolicy", "policy_id="+in.PolicyID)
-		p, err := w.ClusterPolicies.Get(ctx, compute.GetClusterPolicyRequest{PolicyId: in.PolicyID})
+		p, err := w.GetPolicy(ctx, clusterpolicies.GetPolicyRequest{PolicyId: new(in.PolicyID)})
 		if err != nil {
 			logInfof(MsgNotFound, "ClusterPolicy", "policy_id="+in.PolicyID)
 			return dsc.NotFound(ClusterPolicyState{PolicyID: in.PolicyID}, "ClusterPolicy", "policy_id="+in.PolicyID)
@@ -77,8 +97,8 @@ func (h *ClusterPolicyHandler) Get(ctx context.Context, in ClusterPolicyState) (
 	}
 
 	logDebugf(MsgLookup, "ClusterPolicy", "name="+in.Name)
-	p, err := w.ClusterPolicies.GetByName(ctx, in.Name)
-	if err != nil {
+	p, err := findClusterPolicyByName(ctx, w, in.Name)
+	if err != nil || p == nil {
 		logInfof(MsgNotFound, "ClusterPolicy", "name="+in.Name)
 		return dsc.NotFound(ClusterPolicyState{Name: in.Name}, "ClusterPolicy", "name="+in.Name)
 	}
@@ -101,26 +121,26 @@ func (h *ClusterPolicyHandler) Set(ctx context.Context, desired ClusterPolicySta
 		effectiveName = current.Name
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, clusterpolicies.NewClient)
 	if err != nil {
 		return desired, err
 	}
 
 	if current.ShouldExist() {
 		logInfof(MsgUpdate, "ClusterPolicy", "policy_id="+current.PolicyID)
-		if err := w.ClusterPolicies.Edit(ctx, compute.EditPolicy{
-			PolicyId:                        current.PolicyID,
-			Name:                            effectiveName,
-			Definition:                      desired.Definition,
-			Description:                     desired.Description,
-			MaxClustersPerUser:              desired.MaxClustersPerUser,
-			PolicyFamilyId:                  desired.PolicyFamilyID,
-			PolicyFamilyDefinitionOverrides: desired.PolicyFamilyDefinitionOverrides,
+		if _, err := w.EditPolicy(ctx, clusterpolicies.EditPolicyRequest{
+			PolicyId:                        new(current.PolicyID),
+			Name:                            optional(effectiveName),
+			Definition:                      optional(desired.Definition),
+			Description:                     optional(desired.Description),
+			MaxClustersPerUser:              optional(desired.MaxClustersPerUser),
+			PolicyFamilyId:                  optional(desired.PolicyFamilyID),
+			PolicyFamilyDefinitionOverrides: optional(desired.PolicyFamilyDefinitionOverrides),
 		}); err != nil {
 			return desired, fmt.Errorf("failed to update cluster policy: %w", err)
 		}
 		// Re-fetch by ID (direct GET — strongly consistent).
-		updated, err := w.ClusterPolicies.Get(ctx, compute.GetClusterPolicyRequest{PolicyId: current.PolicyID})
+		updated, err := w.GetPolicy(ctx, clusterpolicies.GetPolicyRequest{PolicyId: new(current.PolicyID)})
 		if err != nil {
 			return desired, fmt.Errorf("failed to retrieve updated cluster policy: %w", err)
 		}
@@ -131,19 +151,19 @@ func (h *ClusterPolicyHandler) Set(ctx context.Context, desired ClusterPolicySta
 	if err := requireFields(field{"name", effectiveName}); err != nil {
 		return desired, err
 	}
-	resp, err := w.ClusterPolicies.Create(ctx, compute.CreatePolicy{
-		Name:                            effectiveName,
-		Definition:                      desired.Definition,
-		Description:                     desired.Description,
-		MaxClustersPerUser:              desired.MaxClustersPerUser,
-		PolicyFamilyId:                  desired.PolicyFamilyID,
-		PolicyFamilyDefinitionOverrides: desired.PolicyFamilyDefinitionOverrides,
+	resp, err := w.CreatePolicy(ctx, clusterpolicies.CreatePolicyRequest{
+		Name:                            new(effectiveName),
+		Definition:                      optional(desired.Definition),
+		Description:                     optional(desired.Description),
+		MaxClustersPerUser:              optional(desired.MaxClustersPerUser),
+		PolicyFamilyId:                  optional(desired.PolicyFamilyID),
+		PolicyFamilyDefinitionOverrides: optional(desired.PolicyFamilyDefinitionOverrides),
 	})
 	if err != nil {
 		return desired, fmt.Errorf("failed to create cluster policy: %w", err)
 	}
 	// Fetch the full policy using the new ID (direct GET — strongly consistent).
-	created, err := w.ClusterPolicies.Get(ctx, compute.GetClusterPolicyRequest{PolicyId: resp.PolicyId})
+	created, err := w.GetPolicy(ctx, clusterpolicies.GetPolicyRequest{PolicyId: resp.PolicyId})
 	if err != nil {
 		return desired, fmt.Errorf("failed to retrieve created cluster policy: %w", err)
 	}
@@ -160,8 +180,8 @@ func projectClusterPolicyCreate(desired *ClusterPolicyState, effectiveName strin
 	return projected
 }
 
-// projectClusterPolicyUpdate mirrors compute.EditPolicy: the SDK omits empty
-// values, so non-empty desired fields win and the rest carry over from the
+// projectClusterPolicyUpdate mirrors the edit request: empty values are
+// omitted, so non-empty desired fields win and the rest carry over from the
 // current state (which keeps policy_id).
 func projectClusterPolicyUpdate(desired, current *ClusterPolicyState, effectiveName string) ClusterPolicyState {
 	projected := *current
@@ -218,45 +238,47 @@ func (h *ClusterPolicyHandler) Delete(ctx context.Context, in ClusterPolicyState
 		return err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, clusterpolicies.NewClient)
 	if err != nil {
 		return err
 	}
 
-	if in.PolicyID != "" {
-		logDebugf(MsgDelete, "ClusterPolicy", "policy_id="+in.PolicyID)
-		return w.ClusterPolicies.Delete(ctx, compute.DeletePolicy{PolicyId: in.PolicyID})
+	policyID := in.PolicyID
+	if policyID == "" {
+		logDebugf(MsgDelete, "ClusterPolicy", "name="+in.Name)
+		p, err := findClusterPolicyByName(ctx, w, in.Name)
+		if err != nil || p == nil {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "ClusterPolicy", "name="+in.Name)
+			return nil
+		}
+		policyID = deref(p.PolicyId)
 	}
 
-	logDebugf(MsgDelete, "ClusterPolicy", "name="+in.Name)
-	p, err := w.ClusterPolicies.GetByName(ctx, in.Name)
-	if err != nil {
-		// Already absent — deleting a missing instance succeeds.
-		logInfof(MsgNotFound, "ClusterPolicy", "name="+in.Name)
-		return nil
-	}
-	return w.ClusterPolicies.Delete(ctx, compute.DeletePolicy{PolicyId: p.PolicyId})
+	logDebugf(MsgDelete, "ClusterPolicy", "policy_id="+policyID)
+	_, err = w.DeletePolicy(ctx, clusterpolicies.DeletePolicyRequest{PolicyId: new(policyID)})
+	return err
 }
 
 func (h *ClusterPolicyHandler) Export(ctx context.Context, _ ClusterPolicyState) ([]ClusterPolicyState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, clusterpolicies.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "ClusterPolicy")
-	policies, err := w.ClusterPolicies.ListAll(ctx, compute.ListClusterPoliciesRequest{})
+	resp, err := w.ListPolicies(ctx, clusterpolicies.ListPoliciesRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list cluster policies: %w", err)
 	}
 
 	var allPolicies []ClusterPolicyState
-	for i := range policies {
+	for i := range resp.Policies {
 		// Skip built-in default policies — they cannot be created or deleted.
-		if policies[i].IsDefault {
+		if deref(resp.Policies[i].IsDefault) {
 			continue
 		}
-		allPolicies = append(allPolicies, policyToState(&policies[i]))
+		allPolicies = append(allPolicies, policyToState(&resp.Policies[i]))
 	}
 
 	return allPolicies, nil

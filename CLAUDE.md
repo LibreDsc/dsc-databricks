@@ -17,8 +17,10 @@ for Go.
 
 - `github.com/LibreDsc/dsc-go-rdk` — the DSC resource development kit
   (package name `dsc`, imported as `dsc "github.com/LibreDsc/dsc-go-rdk"`)
-- `github.com/databricks/databricks-sdk-go` — all Databricks API access and
-  authentication
+- `github.com/databricks/sdk-go/<api>` — the modular Databricks SDK for Go
+  (one Go module per API, e.g. `clusters/v2`, `scim/v1`, `uc/catalogs/v1`)
+  plus the shared `core`, `auth`, and `options` modules for API errors,
+  credentials, and client options. See "Modular SDK conventions" below.
 
 **Layout:**
 
@@ -29,7 +31,10 @@ internal/
 └── resources/                  # All resource handlers (package resources)
     ├── doc.go                  # Package documentation
     ├── register.go             # RegisterAll(m) — the registration point
-    ├── clients.go              # workspaceClient() / accountClient()
+    ├── clients.go              # workspaceClient(ctx, api.NewClient) / accountClient / isNotFound
+    ├── ptr.go, iter.go         # optional/deref pointer helpers, collectAll/firstOf iterator helpers
+    ├── rawclient.go            # raw REST calls for endpoints without an SDK module (workspace-conf)
+    ├── wait.go                 # pollUntil for waits the SDK has no generated waiter for
     ├── validate.go             # requireFields / requireAtLeastOne
     ├── messages.go             # Msg* log format constants (catalog keys)
     ├── i18n.go                 # localization printer + log wrappers
@@ -294,24 +299,21 @@ func (h *SecretScopeHandler) Get(ctx context.Context, in SecretScopeState) (Secr
     if err := requireFields(field{"scope", in.Scope}); err != nil {
         return in, err
     }
-    w, err := workspaceClient()
+    w, err := workspaceClient(ctx, secrets.NewClient)
     if err != nil {
         return in, err
     }
-    dsc.Logger.Debugf(MsgLookup, "SecretScope", "scope="+in.Scope)
-    scopes := w.Secrets.ListScopes(ctx)
-    for {
-        scope, err := scopes.Next(ctx)
-        if err != nil {
-            break
-        }
-        if scope.Name == in.Scope {
-            state := SecretScopeState{Scope: scope.Name, BackendType: scope.BackendType.String()}
-            state.SetExist(true)
-            return state, nil
+    logDebugf(MsgLookup, "SecretScope", "scope="+in.Scope)
+    if resp, err := w.ListScopes(ctx, secrets.ListScopesRequest{}); err == nil {
+        for i := range resp.Scopes {
+            if deref(resp.Scopes[i].Name) == in.Scope {
+                state := SecretScopeState{Scope: in.Scope, BackendType: string(resp.Scopes[i].BackendType)}
+                state.SetExist(true)
+                return state, nil
+            }
         }
     }
-    dsc.Logger.Infof(MsgNotFound, "SecretScope", "scope="+in.Scope)
+    logInfof(MsgNotFound, "SecretScope", "scope="+in.Scope)
     return dsc.NotFound(SecretScopeState{Scope: in.Scope}, "SecretScope", "scope="+in.Scope)
 }
 ```
@@ -324,17 +326,17 @@ func (h *SecretScopeHandler) Set(ctx context.Context, desired SecretScopeState) 
     if err != nil {
         return desired, err
     }
-    w, err := workspaceClient()
+    w, err := workspaceClient(ctx, secrets.NewClient)
     if err != nil {
         return desired, err
     }
     if !current.ShouldExist() {
-        dsc.Logger.Infof(MsgCreate, "SecretScope", "scope="+desired.Scope)
-        if err := w.Secrets.CreateScope(ctx, workspace.CreateScope{Scope: desired.Scope}); err != nil {
+        logInfof(MsgCreate, "SecretScope", "scope="+desired.Scope)
+        if _, err := w.CreateScope(ctx, secrets.CreateScopeRequest{Scope: new(desired.Scope)}); err != nil {
             return desired, err
         }
     } else {
-        dsc.Logger.Debugf(MsgAlreadyExists, "SecretScope", "scope="+desired.Scope)
+        logDebugf(MsgAlreadyExists, "SecretScope", "scope="+desired.Scope)
         // update mutable properties here when the API supports it
     }
     return h.Get(ctx, desired)
@@ -359,12 +361,13 @@ func (h *SecretScopeHandler) Delete(ctx context.Context, in SecretScopeState) er
     if !current.ShouldExist() {
         return nil // deleting an absent instance succeeds
     }
-    w, err := workspaceClient()
+    w, err := workspaceClient(ctx, secrets.NewClient)
     if err != nil {
         return err
     }
-    dsc.Logger.Debugf(MsgDelete, "SecretScope", "scope="+in.Scope)
-    return w.Secrets.DeleteScope(ctx, workspace.DeleteScope{Scope: in.Scope})
+    logDebugf(MsgDelete, "SecretScope", "scope="+in.Scope)
+    _, err = w.DeleteScope(ctx, secrets.DeleteScopeRequest{Scope: new(in.Scope)})
+    return err
 }
 ```
 
@@ -375,19 +378,18 @@ error on delete-absent.
 
 ```go
 func (h *SecretScopeHandler) Export(ctx context.Context, _ SecretScopeState) ([]SecretScopeState, error) {
-    w, err := workspaceClient()
+    w, err := workspaceClient(ctx, secrets.NewClient)
     if err != nil {
         return nil, err
     }
-    dsc.Logger.Debugf(MsgListAll, "SecretScope")
+    logDebugf(MsgListAll, "SecretScope")
+    resp, err := w.ListScopes(ctx, secrets.ListScopesRequest{})
+    if err != nil {
+        return nil, err
+    }
     var all []SecretScopeState
-    scopes := w.Secrets.ListScopes(ctx)
-    for {
-        scope, err := scopes.Next(ctx)
-        if err != nil {
-            break
-        }
-        state := SecretScopeState{Scope: scope.Name, BackendType: scope.BackendType.String()}
+    for i := range resp.Scopes {
+        state := SecretScopeState{Scope: deref(resp.Scopes[i].Name), BackendType: string(resp.Scopes[i].BackendType)}
         state.SetExist(true)
         all = append(all, state)
     }
@@ -442,8 +444,9 @@ func (h *SecretScopeHandler) SetWhatIf(ctx context.Context, desired SecretScopeS
   stay **empty**; everything else comes from desired.
 - Would-update: start from current (keeps ids and read-only fields like
   `state`, `etag`, `num_clusters`) and overlay exactly what Set's SDK
-  request would send — non-zero desired values win because the SDK omits
-  zero values; force-sent fields (e.g. `active`, `auto_stop_mins`,
+  request would send — non-zero desired values win because `optional()`
+  turns zero values into nil pointers the SDK omits; always-sent fields
+  built with `new(v)` (e.g. `active`, `auto_stop_mins`, `read_only`,
   `num_workers` outside autoscale) always come from desired.
 - Extract the merge into pure `projectXCreate` / `projectXUpdate` helpers
   next to the request builders and unit-test them
@@ -518,15 +521,57 @@ creates/updates/not-found and what-if predictions.
 
 Handled entirely by the Databricks SDK — no custom auth logic. Credentials
 come from env vars (`DATABRICKS_HOST`, `DATABRICKS_TOKEN`, ...),
-`.databrickscfg`, or provider-specific methods. Use the helpers in
-`internal/resources/clients.go`:
+`.databrickscfg`, or provider-specific methods (the `auth` module's default
+credential chain: PAT → OAuth M2M → Databricks CLI → OIDC). Use the generic
+helpers in `internal/resources/clients.go`, passing the API module's
+`NewClient`:
 
 ```go
-w, err := workspaceClient()   // *databricks.WorkspaceClient
-a, err := accountClient()     // honors DATABRICKS_ACCOUNT_HOST
+w, err := workspaceClient(ctx, clusters.NewClient) // *clusters.Client
+a, err := accountClient(ctx, scim.NewClient)       // honors DATABRICKS_ACCOUNT_HOST; account ID from DATABRICKS_ACCOUNT_ID or the profile
 ```
 
+Endpoints the modular SDK does not cover yet (only `/api/2.0/workspace-conf`
+today) go through `newRawWorkspaceClient()` in `rawclient.go`, which
+resolves the host and credentials through the same profile/env chain.
+
 The `context.Context` given to handler methods flows into every SDK call.
+
+### Modular SDK conventions
+
+The modular SDK (`github.com/databricks/sdk-go`) differs from the old
+monolithic `databricks-sdk-go` in ways every handler relies on:
+
+- **One client per API module.** There is no `WorkspaceClient` with
+  service fields; a resource that needs several APIs creates several
+  clients (Repo uses `repos` + `workspacefiles`, SqlWarehousePermission uses
+  `warehouses` + `accessmanagement`, Grant's export uses five). Import
+  paths are versioned (`clusters/v2`, `settings/v2`, `scim/v1`,
+  `uc/catalogs/v1`, ...); alias `uc/credentials/v1` as `uccredentials`.
+- **Pointer fields instead of `ForceSendFields`.** Optional request fields
+  are pointers: nil is omitted, non-nil is always sent. Use `optional(v)`
+  (nil when zero — the old omit-empty behavior) or `new(v)` (always sent —
+  the old `ForceSendFields`), and read responses with `deref(p)`. Enum
+  fields stay plain string types (`""` is omitted). Keep the `projectX*`
+  helpers in sync with which of the two a request builder uses.
+- **Oneofs are pointer wrappers.** Mutually exclusive fields (cluster size,
+  credential block, secret value, setting value, permission principal) are
+  set with `req.Size = &clusters.CreateClusterRequest_Size_NumWorkers{...}`
+  and read with a type switch over the `*Xxx_Field_Variant` wrapper types.
+- **No `GetByName`/`ListAll` helpers.** Lookups take a request struct
+  (`GetCatalog(ctx, catalogs.GetCatalogRequest{NameArg: new(name)})`); name
+  lookups iterate `ListXxxIter` (see `findClusterByName`). Paginated lists
+  are range-over-func iterators — drain them with
+  `collectAll(w.ListUsersIter(ctx, req))` or `firstOf(...)`; non-paginated
+  lists return a response struct with a slice.
+- **Long-running operations return waiters.** `wait.Wait(ctx,
+  lro.WithTimeout(...))` replaces `wait.Get()`; always pass a timeout.
+- **Errors.** `isNotFound(err)` replaces `apierr.IsMissing`. It checks the
+  canonical code AND the HTTP status because `codes.FromString` only maps
+  canonical names — a 404 with `RESOURCE_DOES_NOT_EXIST` comes back as
+  `codes.Unknown`.
+- **Generated code is read-only.** Never patch the module cache; when an
+  API has no module yet (workspace-conf), use `rawWorkspaceClient`.
 
 ## Build
 
@@ -699,3 +744,9 @@ unique-name generators to avoid collisions.
   `localizedMessages`.
 - **Skipping `NEXT_CHANGELOG.md`** — the changelog-guard workflow fails PRs
   that don't update it.
+- **Using `optional()` for a field that must always be sent** — a false
+  boolean or zero integer built with `optional()` is silently dropped from
+  the request; use `new(v)` (see `read_only`, `auto_stop_mins`, `active`).
+- **Comparing enum fields to generated constants that don't exist** — the
+  generated enums are plain string types and may lack values the API
+  accepts (there is no `PermissionLevel_CanManage`); cast the string.

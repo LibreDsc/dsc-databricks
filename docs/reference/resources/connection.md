@@ -38,13 +38,14 @@ Type: `LibreDsc.Databricks/Connection`
 | `metastore_id`    | string        | No       | Unique identifier of the parent metastore. Read-only.                                      |
 | `_exist`          | boolean       | No       | Whether the instance should exist. Default: `true`.                                        |
 
-Valid `connection_type` values: `BIGQUERY`, `CONFLUENCE`, `DATABRICKS`,
-`DYNAMICS365`, `GA4_RAW_DATA`, `GITHUB`, `GLUE`, `HIVE_METASTORE`, `HTTP`,
-`HUBSPOT`, `JDBC`, `META_MARKETING`, `MYSQL`, `ORACLE`, `OUTLOOK`,
-`POSTGRESQL`, `POWER_BI`, `REDSHIFT`, `SALESFORCE`,
+Valid `connection_type` values: `AWS_SECRETS_MANAGER`, `AZURE_KEY_VAULT`,
+`BIGQUERY`, `CONFLUENCE`, `DATABRICKS`, `DBT_PLATFORM`, `DYNAMICS365`,
+`GA4_RAW_DATA`, `GITHUB`, `GLUE`, `GOOGLE_ADS`, `HIVE_METASTORE`, `HTTP`,
+`HUBSPOT`, `JDBC`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ORACLE`,
+`OUTLOOK`, `POSTGRESQL`, `POWER_BI`, `REDSHIFT`, `SALESFORCE`,
 `SALESFORCE_DATA_CLOUD`, `SERVICENOW`, `SMARTSHEET`, `SNOWFLAKE`, `SQLDW`,
-`SQLSERVER`, `TERADATA`, `UNKNOWN_CONNECTION_TYPE`, `WORKDAY_RAAS`,
-`ZENDESK`.
+`SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `UNKNOWN_CONNECTION_TYPE`,
+`WORKDAY_RAAS`, `ZENDESK`.
 
 Updates resend the whole `options` map rather than merging into it, so an
 option left out of the desired state is removed. Secret option values, such

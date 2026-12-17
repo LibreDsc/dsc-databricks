@@ -2,10 +2,10 @@ package resources
 
 import "testing"
 
-// TestBuildConnectionUpdate guards the options null-out hazard: the SDK
-// serializes options without omitempty, so an update with an empty desired
-// map would clear the connection's options on the server. No options → no
-// update request at all.
+// TestBuildConnectionUpdate guards the options null-out hazard: the
+// connections API replaces the whole options map on update, so an update
+// with an empty desired map would clear the connection's options on the
+// server. No options → no update request at all.
 func TestBuildConnectionUpdate(t *testing.T) {
 	t.Run("nil when options empty", func(t *testing.T) {
 		if req := buildConnectionUpdate(&ConnectionState{Name: "c", Owner: "o"}); req != nil {
@@ -22,11 +22,18 @@ func TestBuildConnectionUpdate(t *testing.T) {
 		if req == nil {
 			t.Fatal("expected update request")
 		}
-		if req.Name != "c" || req.Owner != "o" {
+		if deref(req.NameArg) != "c" || deref(req.Owner) != "o" {
 			t.Errorf("identity fields not mapped: %+v", req)
 		}
 		if len(req.Options) != 2 || req.Options["host"] != "h" {
 			t.Errorf("Options not mapped: %+v", req.Options)
+		}
+	})
+
+	t.Run("empty owner is omitted", func(t *testing.T) {
+		req := buildConnectionUpdate(&ConnectionState{Name: "c", Options: map[string]string{"host": "h"}})
+		if req == nil || req.Owner != nil {
+			t.Errorf("Owner = %v, want omitted when empty", req)
 		}
 	})
 }

@@ -15,7 +15,6 @@ Type: `LibreDsc.Databricks/ServiceCredential`
 ```json
 {
   "name": "string",
-  "purpose": "SERVICE",
   "comment": "string",
   "owner": "string",
   "read_only": false,
@@ -41,10 +40,10 @@ Type: `LibreDsc.Databricks/ServiceCredential`
 | `name`                    | string  | Yes      | Name of the credential. Unique among storage and service credentials within the metastore. |
 | `azure_managed_identity`  | object  | No       | Azure managed identity configuration. See the table below.                                 |
 | `azure_service_principal` | object  | No       | Azure service principal configuration. See the table below.                                |
-| `purpose`                 | string  | No       | `SERVICE` or `STORAGE`. Defaults to `SERVICE` when creating. Create-only.                  |
+| `purpose`                 | string  | No       | Deprecated. The Credentials API no longer accepts or returns it, so the value is ignored.  |
 | `comment`                 | string  | No       | Free-form description.                                                                     |
 | `owner`                   | string  | No       | Username of the current owner.                                                             |
-| `read_only`               | boolean | No       | Usable only for read operations. Applies only when `purpose` is `STORAGE`. Always sent.    |
+| `read_only`               | boolean | No       | Usable only for read operations. Always sent.                                              |
 | `skip_validation`         | boolean | No       | Skip validation on create or update. Write-only toggle.                                    |
 | `isolation_mode`          | string  | No       | `ISOLATION_MODE_ISOLATED` or `ISOLATION_MODE_OPEN`.                                        |
 | `id`                      | string  | No       | Unique identifier of the credential. Read-only.                                            |
@@ -82,7 +81,6 @@ Create a service credential backed by an access connector:
 ```json
 {
   "name": "external-api-access",
-  "purpose": "SERVICE",
   "comment": "Credential for the partner REST API",
   "azure_managed_identity": {
     "access_connector_id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-data/providers/Microsoft.Databricks/accessConnectors/lakehouse"

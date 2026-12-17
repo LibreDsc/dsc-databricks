@@ -3,8 +3,26 @@ package resources
 import (
 	"testing"
 
-	"github.com/databricks/databricks-sdk-go/service/sql"
+	"github.com/databricks/sdk-go/accessmanagement/v1"
 )
+
+func userEntry(name string) accessmanagement.AccessControlResponse {
+	return accessmanagement.AccessControlResponse{
+		PrincipalName: &accessmanagement.AccessControlResponse_PrincipalName_UserName{UserName: name},
+	}
+}
+
+func groupEntry(name string) accessmanagement.AccessControlResponse {
+	return accessmanagement.AccessControlResponse{
+		PrincipalName: &accessmanagement.AccessControlResponse_PrincipalName_GroupName{GroupName: name},
+	}
+}
+
+func servicePrincipalEntry(name string) accessmanagement.AccessControlResponse {
+	return accessmanagement.AccessControlResponse{
+		PrincipalName: &accessmanagement.AccessControlResponse_PrincipalName_ServicePrincipalName{ServicePrincipalName: name},
+	}
+}
 
 func TestPrincipalKey(t *testing.T) {
 	tests := []struct {
@@ -60,36 +78,42 @@ func TestMatchesWarehousePrincipal(t *testing.T) {
 	tests := []struct {
 		req   SqlWarehousePermissionState
 		name  string
-		entry sql.WarehouseAccessControlResponse
+		entry accessmanagement.AccessControlResponse
 		want  bool
 	}{
 		{
 			name:  "user match",
-			entry: sql.WarehouseAccessControlResponse{UserName: "u@example.com"},
+			entry: userEntry("u@example.com"),
 			req:   SqlWarehousePermissionState{UserName: "u@example.com"},
 			want:  true,
 		},
 		{
 			name:  "user mismatch",
-			entry: sql.WarehouseAccessControlResponse{UserName: "other@example.com"},
+			entry: userEntry("other@example.com"),
 			req:   SqlWarehousePermissionState{UserName: "u@example.com"},
 			want:  false,
 		},
 		{
 			name:  "group match",
-			entry: sql.WarehouseAccessControlResponse{GroupName: "admins"},
+			entry: groupEntry("admins"),
 			req:   SqlWarehousePermissionState{GroupName: "admins"},
 			want:  true,
 		},
 		{
 			name:  "service principal match",
-			entry: sql.WarehouseAccessControlResponse{ServicePrincipalName: "sp"},
+			entry: servicePrincipalEntry("sp"),
 			req:   SqlWarehousePermissionState{ServicePrincipalName: "sp"},
 			want:  true,
 		},
 		{
+			name:  "principal kind mismatch",
+			entry: groupEntry("u@example.com"),
+			req:   SqlWarehousePermissionState{UserName: "u@example.com"},
+			want:  false,
+		},
+		{
 			name:  "no principal in request",
-			entry: sql.WarehouseAccessControlResponse{UserName: "u@example.com"},
+			entry: userEntry("u@example.com"),
 			req:   SqlWarehousePermissionState{},
 			want:  false,
 		},
@@ -108,39 +132,48 @@ func TestDirectWarehousePermissionLevel(t *testing.T) {
 	tests := []struct {
 		name  string
 		want  string
-		entry sql.WarehouseAccessControlResponse
+		entry accessmanagement.AccessControlResponse
 	}{
 		{
 			name: "direct permission",
-			entry: sql.WarehouseAccessControlResponse{
-				AllPermissions: []sql.WarehousePermission{
-					{PermissionLevel: sql.WarehousePermissionLevelCanUse, Inherited: false},
+			entry: accessmanagement.AccessControlResponse{
+				AllPermissions: []accessmanagement.Permission{
+					{PermissionLevel: accessmanagement.PermissionLevel_CanUse, Inherited: new(false)},
 				},
 			},
 			want: "CAN_USE",
 		},
 		{
+			name: "missing inherited flag counts as direct",
+			entry: accessmanagement.AccessControlResponse{
+				AllPermissions: []accessmanagement.Permission{
+					{PermissionLevel: accessmanagement.PermissionLevel_CanView},
+				},
+			},
+			want: "CAN_VIEW",
+		},
+		{
 			name: "inherited only",
-			entry: sql.WarehouseAccessControlResponse{
-				AllPermissions: []sql.WarehousePermission{
-					{PermissionLevel: sql.WarehousePermissionLevelCanManage, Inherited: true},
+			entry: accessmanagement.AccessControlResponse{
+				AllPermissions: []accessmanagement.Permission{
+					{PermissionLevel: accessmanagement.PermissionLevel("CAN_MANAGE"), Inherited: new(true)},
 				},
 			},
 			want: "",
 		},
 		{
 			name: "direct among inherited",
-			entry: sql.WarehouseAccessControlResponse{
-				AllPermissions: []sql.WarehousePermission{
-					{PermissionLevel: sql.WarehousePermissionLevelCanManage, Inherited: true},
-					{PermissionLevel: sql.WarehousePermissionLevelCanMonitor, Inherited: false},
+			entry: accessmanagement.AccessControlResponse{
+				AllPermissions: []accessmanagement.Permission{
+					{PermissionLevel: accessmanagement.PermissionLevel("CAN_MANAGE"), Inherited: new(true)},
+					{PermissionLevel: accessmanagement.PermissionLevel_CanMonitor, Inherited: new(false)},
 				},
 			},
 			want: "CAN_MONITOR",
 		},
 		{
 			name:  "no permissions",
-			entry: sql.WarehouseAccessControlResponse{},
+			entry: accessmanagement.AccessControlResponse{},
 			want:  "",
 		},
 	}
@@ -152,4 +185,40 @@ func TestDirectWarehousePermissionLevel(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWarehouseAccessControlRequest(t *testing.T) {
+	t.Run("user", func(t *testing.T) {
+		req := warehouseAccessControlRequest("u@example.com", "", "", "CAN_USE")
+		p, ok := req.PrincipalName.(*accessmanagement.AccessControlRequest_PrincipalName_UserName)
+		if !ok || p.UserName != "u@example.com" {
+			t.Errorf("PrincipalName = %#v, want user_name", req.PrincipalName)
+		}
+		if req.PermissionLevel != accessmanagement.PermissionLevel_CanUse {
+			t.Errorf("PermissionLevel = %q", req.PermissionLevel)
+		}
+	})
+
+	t.Run("group", func(t *testing.T) {
+		req := warehouseAccessControlRequest("", "admins", "", "CAN_MANAGE")
+		if p, ok := req.PrincipalName.(*accessmanagement.AccessControlRequest_PrincipalName_GroupName); !ok || p.GroupName != "admins" {
+			t.Errorf("PrincipalName = %#v, want group_name", req.PrincipalName)
+		}
+	})
+
+	t.Run("service principal", func(t *testing.T) {
+		req := warehouseAccessControlRequest("", "", "sp", "CAN_VIEW")
+		if p, ok := req.PrincipalName.(*accessmanagement.AccessControlRequest_PrincipalName_ServicePrincipalName); !ok || p.ServicePrincipalName != "sp" {
+			t.Errorf("PrincipalName = %#v, want service_principal_name", req.PrincipalName)
+		}
+	})
+
+	t.Run("round trips through principalNames", func(t *testing.T) {
+		u, g, s := principalNames(&accessmanagement.AccessControlResponse{
+			PrincipalName: &accessmanagement.AccessControlResponse_PrincipalName_GroupName{GroupName: "admins"},
+		})
+		if u != "" || g != "admins" || s != "" {
+			t.Errorf("principalNames = (%q, %q, %q), want group only", u, g, s)
+		}
+	})
 }

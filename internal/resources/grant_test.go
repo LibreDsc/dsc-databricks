@@ -3,8 +3,6 @@ package resources
 import (
 	"slices"
 	"testing"
-
-	"github.com/databricks/databricks-sdk-go/service/catalog"
 )
 
 func TestComputeGrantChanges(t *testing.T) {
@@ -42,20 +40,29 @@ func TestComputeGrantChanges(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			add, remove := computeGrantChanges(tt.desired, tt.current)
-			toStrings := func(ps []catalog.Privilege) []string {
-				var out []string
-				for _, p := range ps {
-					out = append(out, string(p))
-				}
-				return out
+			if !slices.Equal(add, tt.wantAdd) {
+				t.Errorf("add = %v, want %v", add, tt.wantAdd)
 			}
-			if got := toStrings(add); !slices.Equal(got, tt.wantAdd) {
-				t.Errorf("add = %v, want %v", got, tt.wantAdd)
-			}
-			if got := toStrings(remove); !slices.Equal(got, tt.wantRemove) {
-				t.Errorf("remove = %v, want %v", got, tt.wantRemove)
+			if !slices.Equal(remove, tt.wantRemove) {
+				t.Errorf("remove = %v, want %v", remove, tt.wantRemove)
 			}
 		})
+	}
+}
+
+func TestSortedPrivileges(t *testing.T) {
+	in := []string{"USE_CATALOG", "CREATE_SCHEMA", "BROWSE"}
+
+	out := sortedPrivileges(in)
+
+	if !slices.Equal(out, []string{"BROWSE", "CREATE_SCHEMA", "USE_CATALOG"}) {
+		t.Errorf("sortedPrivileges = %v, want sorted copy", out)
+	}
+	if !slices.Equal(in, []string{"USE_CATALOG", "CREATE_SCHEMA", "BROWSE"}) {
+		t.Errorf("input mutated: %v", in)
+	}
+	if sortedPrivileges(nil) != nil {
+		t.Error("empty input must map to nil")
 	}
 }
 

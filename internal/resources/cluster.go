@@ -6,8 +6,13 @@ import (
 	"time"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/compute"
+	"github.com/databricks/sdk-go/clusters/v2"
+	"github.com/databricks/sdk-go/options/lro"
 )
+
+// clusterWaitTimeout bounds the waits for cluster start, restart, and
+// termination.
+const clusterWaitTimeout = 20 * time.Minute
 
 // ClusterState represents the full state of a Databricks cluster. cluster_id
 // is computed on create; cluster_name is the human-readable identifier — both
@@ -60,33 +65,36 @@ func clusterConfig() dsc.ResourceConfig {
 // properties present in desired state) is sufficient.
 type ClusterHandler struct{}
 
-func clusterToState(c *compute.ClusterDetails) ClusterState {
+func clusterToState(c *clusters.ClusterInfo) ClusterState {
 	s := ClusterState{
-		ClusterID:              c.ClusterId,
-		ClusterName:            c.ClusterName,
-		SparkVersion:           c.SparkVersion,
-		NodeTypeID:             c.NodeTypeId,
-		DriverNodeTypeID:       c.DriverNodeTypeId,
-		NumWorkers:             c.NumWorkers,
-		AutoterminationMinutes: c.AutoterminationMinutes,
+		ClusterID:              deref(c.ClusterId),
+		ClusterName:            deref(c.ClusterName),
+		SparkVersion:           deref(c.SparkVersion),
+		NodeTypeID:             deref(c.NodeTypeId),
+		DriverNodeTypeID:       deref(c.DriverNodeTypeId),
+		AutoterminationMinutes: deref(c.AutoterminationMinutes),
 		State:                  string(c.State),
-		StateMessage:           c.StateMessage,
+		StateMessage:           deref(c.StateMessage),
 		DataSecurityMode:       string(c.DataSecurityMode),
-		SingleUserName:         c.SingleUserName,
-		PolicyID:               c.PolicyId,
-		InstancePoolID:         c.InstancePoolId,
-		DriverInstancePoolID:   c.DriverInstancePoolId,
-		EnableElasticDisk:      c.EnableElasticDisk,
+		SingleUserName:         deref(c.SingleUserName),
+		PolicyID:               deref(c.PolicyId),
+		InstancePoolID:         deref(c.InstancePoolId),
+		DriverInstancePoolID:   deref(c.DriverInstancePoolId),
+		EnableElasticDisk:      deref(c.EnableElasticDisk),
 		RuntimeEngine:          string(c.RuntimeEngine),
 		Kind:                   string(c.Kind),
-		IsSingleNode:           c.IsSingleNode,
+		IsSingleNode:           deref(c.IsSingleNode),
 	}
 	if c.AzureAttributes != nil {
 		s.AzureAvailability = string(c.AzureAttributes.Availability)
 	}
-	if c.Autoscale != nil {
-		s.AutoscaleMinWorkers = c.Autoscale.MinWorkers
-		s.AutoscaleMaxWorkers = c.Autoscale.MaxWorkers
+	// The cluster size is a oneof: a fixed worker count or an autoscale range.
+	switch size := c.Size.(type) {
+	case *clusters.ClusterInfo_Size_NumWorkers:
+		s.NumWorkers = size.NumWorkers
+	case *clusters.ClusterInfo_Size_Autoscale:
+		s.AutoscaleMinWorkers = deref(size.Autoscale.MinWorkers)
+		s.AutoscaleMaxWorkers = deref(size.Autoscale.MaxWorkers)
 	}
 	if len(c.SparkConf) > 0 {
 		s.SparkConf = c.SparkConf
@@ -98,19 +106,38 @@ func clusterToState(c *compute.ClusterDetails) ClusterState {
 	return s
 }
 
+// findClusterByName returns the cluster with the given name, nil when none
+// exists, or an error when the name is ambiguous.
+func findClusterByName(ctx context.Context, w *clusters.Client, name string) (*clusters.ClusterInfo, error) {
+	var match *clusters.ClusterInfo
+	for c, err := range w.ListClustersIter(ctx, clusters.ListClustersRequest{}) {
+		if err != nil {
+			return nil, err
+		}
+		if deref(c.ClusterName) != name {
+			continue
+		}
+		if match != nil {
+			return nil, fmt.Errorf("there are multiple clusters named %q", name)
+		}
+		match = c
+	}
+	return match, nil
+}
+
 func (h *ClusterHandler) Get(ctx context.Context, in ClusterState) (ClusterState, error) {
 	if err := requireAtLeastOne("cluster_id or cluster_name", in.ClusterID, in.ClusterName); err != nil {
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, clusters.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	if in.ClusterID != "" {
 		logDebugf(MsgLookup, "Cluster", "cluster_id="+in.ClusterID)
-		c, err := w.Clusters.GetByClusterId(ctx, in.ClusterID)
+		c, err := w.GetCluster(ctx, clusters.GetClusterRequest{ClusterId: new(in.ClusterID)})
 		if err != nil {
 			logInfof(MsgNotFound, "Cluster", "cluster_id="+in.ClusterID)
 			return dsc.NotFound(ClusterState{ClusterID: in.ClusterID}, "Cluster", "cluster_id="+in.ClusterID)
@@ -119,97 +146,83 @@ func (h *ClusterHandler) Get(ctx context.Context, in ClusterState) (ClusterState
 	}
 
 	logDebugf(MsgLookup, "Cluster", "cluster_name="+in.ClusterName)
-	c, err := w.Clusters.GetByClusterName(ctx, in.ClusterName)
-	if err != nil {
+	c, err := findClusterByName(ctx, w, in.ClusterName)
+	if err != nil || c == nil {
 		logInfof(MsgNotFound, "Cluster", "cluster_name="+in.ClusterName)
 		return dsc.NotFound(ClusterState{ClusterName: in.ClusterName}, "Cluster", "cluster_name="+in.ClusterName)
 	}
 	return clusterToState(c), nil
 }
 
-func buildCreateRequest(input *ClusterState) compute.CreateCluster {
-	req := compute.CreateCluster{
-		ClusterName:            input.ClusterName,
-		SparkVersion:           input.SparkVersion,
-		NodeTypeId:             input.NodeTypeID,
-		DriverNodeTypeId:       input.DriverNodeTypeID,
-		NumWorkers:             input.NumWorkers,
-		AutoterminationMinutes: input.AutoterminationMinutes,
+func buildCreateRequest(input *ClusterState) clusters.CreateClusterRequest {
+	req := clusters.CreateClusterRequest{
+		ClusterName:            optional(input.ClusterName),
+		SparkVersion:           optional(input.SparkVersion),
+		NodeTypeId:             optional(input.NodeTypeID),
+		DriverNodeTypeId:       optional(input.DriverNodeTypeID),
+		AutoterminationMinutes: optional(input.AutoterminationMinutes),
 		SparkConf:              input.SparkConf,
 		CustomTags:             input.CustomTags,
-		SingleUserName:         input.SingleUserName,
-		PolicyId:               input.PolicyID,
-		InstancePoolId:         input.InstancePoolID,
-		DriverInstancePoolId:   input.DriverInstancePoolID,
-		EnableElasticDisk:      input.EnableElasticDisk,
-		IsSingleNode:           input.IsSingleNode,
-	}
-	if input.DataSecurityMode != "" {
-		req.DataSecurityMode = compute.DataSecurityMode(input.DataSecurityMode)
-	}
-	if input.RuntimeEngine != "" {
-		req.RuntimeEngine = compute.RuntimeEngine(input.RuntimeEngine)
-	}
-	if input.Kind != "" {
-		req.Kind = compute.Kind(input.Kind)
+		SingleUserName:         optional(input.SingleUserName),
+		PolicyId:               optional(input.PolicyID),
+		InstancePoolId:         optional(input.InstancePoolID),
+		DriverInstancePoolId:   optional(input.DriverInstancePoolID),
+		EnableElasticDisk:      optional(input.EnableElasticDisk),
+		IsSingleNode:           optional(input.IsSingleNode),
+		DataSecurityMode:       clusters.DataSecurityMode(input.DataSecurityMode),
+		RuntimeEngine:          clusters.RuntimeEngine(input.RuntimeEngine),
+		Kind:                   clusters.ComputeKind(input.Kind),
 	}
 	if input.AzureAvailability != "" {
-		req.AzureAttributes = &compute.AzureAttributes{
-			Availability: compute.AzureAvailability(input.AzureAvailability),
+		req.AzureAttributes = &clusters.AzureAttributes{
+			Availability: clusters.AzureAvailability(input.AzureAvailability),
 		}
 	}
 	if input.AutoscaleMinWorkers > 0 || input.AutoscaleMaxWorkers > 0 {
-		req.Autoscale = &compute.AutoScale{
-			MinWorkers: input.AutoscaleMinWorkers,
-			MaxWorkers: input.AutoscaleMaxWorkers,
-		}
+		req.Size = &clusters.CreateClusterRequest_Size_Autoscale{Autoscale: clusters.AutoScale{
+			MinWorkers: optional(input.AutoscaleMinWorkers),
+			MaxWorkers: optional(input.AutoscaleMaxWorkers),
+		}}
 	} else {
 		// When not using autoscale, always send num_workers explicitly
-		// (even 0 for single-node) because the SDK omits zero values.
-		req.ForceSendFields = append(req.ForceSendFields, "NumWorkers")
+		// (even 0 for single-node); the oneof wrapper serializes zero.
+		req.Size = &clusters.CreateClusterRequest_Size_NumWorkers{NumWorkers: input.NumWorkers}
 	}
 	return req
 }
 
-func buildEditRequest(clusterID string, input *ClusterState, effectiveName string, effectiveSparkVersion string) compute.EditCluster {
-	req := compute.EditCluster{
-		ClusterId:              clusterID,
-		ClusterName:            effectiveName,
-		SparkVersion:           effectiveSparkVersion,
-		NodeTypeId:             input.NodeTypeID,
-		DriverNodeTypeId:       input.DriverNodeTypeID,
-		NumWorkers:             input.NumWorkers,
-		AutoterminationMinutes: input.AutoterminationMinutes,
+func buildEditRequest(clusterID string, input *ClusterState, effectiveName string, effectiveSparkVersion string) clusters.EditClusterRequest {
+	req := clusters.EditClusterRequest{
+		ClusterId:              new(clusterID),
+		ClusterName:            optional(effectiveName),
+		SparkVersion:           optional(effectiveSparkVersion),
+		NodeTypeId:             optional(input.NodeTypeID),
+		DriverNodeTypeId:       optional(input.DriverNodeTypeID),
+		AutoterminationMinutes: optional(input.AutoterminationMinutes),
 		SparkConf:              input.SparkConf,
 		CustomTags:             input.CustomTags,
-		SingleUserName:         input.SingleUserName,
-		PolicyId:               input.PolicyID,
-		InstancePoolId:         input.InstancePoolID,
-		DriverInstancePoolId:   input.DriverInstancePoolID,
-		EnableElasticDisk:      input.EnableElasticDisk,
-		IsSingleNode:           input.IsSingleNode,
-	}
-	if input.DataSecurityMode != "" {
-		req.DataSecurityMode = compute.DataSecurityMode(input.DataSecurityMode)
-	}
-	if input.RuntimeEngine != "" {
-		req.RuntimeEngine = compute.RuntimeEngine(input.RuntimeEngine)
-	}
-	if input.Kind != "" {
-		req.Kind = compute.Kind(input.Kind)
+		SingleUserName:         optional(input.SingleUserName),
+		PolicyId:               optional(input.PolicyID),
+		InstancePoolId:         optional(input.InstancePoolID),
+		DriverInstancePoolId:   optional(input.DriverInstancePoolID),
+		EnableElasticDisk:      optional(input.EnableElasticDisk),
+		IsSingleNode:           optional(input.IsSingleNode),
+		DataSecurityMode:       clusters.DataSecurityMode(input.DataSecurityMode),
+		RuntimeEngine:          clusters.RuntimeEngine(input.RuntimeEngine),
+		Kind:                   clusters.ComputeKind(input.Kind),
 	}
 	if input.AzureAvailability != "" {
-		req.AzureAttributes = &compute.AzureAttributes{
-			Availability: compute.AzureAvailability(input.AzureAvailability),
+		req.AzureAttributes = &clusters.AzureAttributes{
+			Availability: clusters.AzureAvailability(input.AzureAvailability),
 		}
 	}
 	if input.AutoscaleMinWorkers > 0 || input.AutoscaleMaxWorkers > 0 {
-		req.Autoscale = &compute.AutoScale{
-			MinWorkers: input.AutoscaleMinWorkers,
-			MaxWorkers: input.AutoscaleMaxWorkers,
-		}
+		req.Size = &clusters.EditClusterRequest_Size_Autoscale{Autoscale: clusters.AutoScale{
+			MinWorkers: optional(input.AutoscaleMinWorkers),
+			MaxWorkers: optional(input.AutoscaleMaxWorkers),
+		}}
 	} else {
-		req.ForceSendFields = append(req.ForceSendFields, "NumWorkers")
+		req.Size = &clusters.EditClusterRequest_Size_NumWorkers{NumWorkers: input.NumWorkers}
 	}
 	return req
 }
@@ -224,7 +237,7 @@ func (h *ClusterHandler) Set(ctx context.Context, desired ClusterState) (Cluster
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, clusters.NewClient)
 	if err != nil {
 		return desired, err
 	}
@@ -246,18 +259,18 @@ func (h *ClusterHandler) Set(ctx context.Context, desired ClusterState) (Cluster
 		// If the cluster is TERMINATED, Edit won't restart it — the updated
 		// config applies on next start. When RUNNING, wait for restart to
 		// complete before we return.
-		wait, err := w.Clusters.Edit(ctx, editReq)
+		wait, err := w.EditCluster(ctx, editReq)
 		if err != nil {
 			return desired, fmt.Errorf("failed to update cluster: %w", err)
 		}
-		if current.State != "TERMINATED" {
-			if _, err := wait.Get(); err != nil {
+		if current.State != string(clusters.ClusterState_ClusterState_Terminated) {
+			if _, err := wait.Wait(ctx, lro.WithTimeout(clusterWaitTimeout)); err != nil {
 				return desired, fmt.Errorf("failed waiting for cluster restart: %w", err)
 			}
 		}
 
 		// Re-fetch by ID (direct GET — strongly consistent).
-		updated, err := w.Clusters.GetByClusterId(ctx, current.ClusterID)
+		updated, err := w.GetCluster(ctx, clusters.GetClusterRequest{ClusterId: new(current.ClusterID)})
 		if err != nil {
 			return desired, fmt.Errorf("failed to retrieve updated cluster: %w", err)
 		}
@@ -274,11 +287,11 @@ func (h *ClusterHandler) Set(ctx context.Context, desired ClusterState) (Cluster
 	}
 
 	createReq := buildCreateRequest(&desired)
-	wait, err := w.Clusters.Create(ctx, createReq)
+	wait, err := w.CreateCluster(ctx, createReq)
 	if err != nil {
 		return desired, fmt.Errorf("failed to create cluster: %w", err)
 	}
-	created, err := wait.Get()
+	created, err := wait.Wait(ctx, lro.WithTimeout(clusterWaitTimeout))
 	if err != nil {
 		return desired, fmt.Errorf("failed waiting for cluster to start: %w", err)
 	}
@@ -298,7 +311,7 @@ func projectClusterCreate(desired *ClusterState) ClusterState {
 }
 
 // projectClusterUpdate mirrors buildEditRequest: non-zero desired values win
-// (the SDK omits zero values from the edit request), read-only fields carry
+// (zero values are omitted from the edit request), read-only fields carry
 // over from the current state, and num_workers follows the autoscale branch.
 func projectClusterUpdate(desired, current *ClusterState) ClusterState {
 	projected := *current
@@ -352,7 +365,7 @@ func projectClusterUpdate(desired, current *ClusterState) ClusterState {
 		projected.AutoscaleMaxWorkers = desired.AutoscaleMaxWorkers
 		// num_workers is server-managed under autoscale; keep current.
 	} else {
-		// buildEditRequest force-sends NumWorkers (0 included).
+		// buildEditRequest always sends num_workers (0 included).
 		projected.NumWorkers = desired.NumWorkers
 		projected.AutoscaleMinWorkers = 0
 		projected.AutoscaleMaxWorkers = 0
@@ -398,7 +411,7 @@ func (h *ClusterHandler) Delete(ctx context.Context, in ClusterState) error {
 		return err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, clusters.NewClient)
 	if err != nil {
 		return err
 	}
@@ -406,58 +419,56 @@ func (h *ClusterHandler) Delete(ctx context.Context, in ClusterState) error {
 	clusterID := in.ClusterID
 	if clusterID == "" {
 		logDebugf(MsgDelete, "Cluster", "cluster_name="+in.ClusterName)
-		c, lookupErr := w.Clusters.GetByClusterName(ctx, in.ClusterName)
-		if lookupErr != nil {
+		c, lookupErr := findClusterByName(ctx, w, in.ClusterName)
+		if lookupErr != nil || c == nil {
 			// Already absent — deleting a missing instance succeeds.
 			logInfof(MsgNotFound, "Cluster", "cluster_name="+in.ClusterName)
 			return nil
 		}
-		clusterID = c.ClusterId
+		clusterID = deref(c.ClusterId)
 	}
 
 	logDebugf(MsgDelete, "Cluster", "cluster_id="+clusterID)
 	// Terminate the cluster first if it is running, then permanently delete
 	// it so it no longer appears in the workspace.
-	cluster, err := w.Clusters.GetByClusterId(ctx, clusterID)
+	cluster, err := w.GetCluster(ctx, clusters.GetClusterRequest{ClusterId: new(clusterID)})
 	if err != nil {
 		// Cluster already gone — nothing to do.
 		return nil
 	}
 
-	if cluster.State != compute.StateTerminated && cluster.State != compute.StateTerminating {
-		wait, err := w.Clusters.Delete(ctx, compute.DeleteCluster{ClusterId: clusterID})
+	if cluster.State != clusters.ClusterState_ClusterState_Terminated {
+		// DeleteCluster terminates a running cluster and is a documented
+		// no-op for one that is already TERMINATING, so in both cases the
+		// waiter tracks the termination to completion.
+		wait, err := w.DeleteCluster(ctx, clusters.DeleteClusterRequest{ClusterId: new(clusterID)})
 		if err != nil {
 			return fmt.Errorf("failed to terminate cluster: %w", err)
 		}
-		if _, err := wait.Get(); err != nil {
-			return fmt.Errorf("failed waiting for cluster termination: %w", err)
-		}
-	} else if cluster.State == compute.StateTerminating {
-		// Wait for termination to complete before permanent delete.
-		_, err = w.Clusters.WaitGetClusterTerminated(ctx, clusterID, 20*time.Minute, nil)
-		if err != nil {
+		if _, err := wait.Wait(ctx, lro.WithTimeout(clusterWaitTimeout)); err != nil {
 			return fmt.Errorf("failed waiting for cluster termination: %w", err)
 		}
 	}
 
-	return w.Clusters.PermanentDeleteByClusterId(ctx, clusterID)
+	_, err = w.PermanentDeleteCluster(ctx, clusters.PermanentDeleteClusterRequest{ClusterId: new(clusterID)})
+	return err
 }
 
 func (h *ClusterHandler) Export(ctx context.Context, _ ClusterState) ([]ClusterState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, clusters.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "Cluster")
-	clusters, err := w.Clusters.ListAll(ctx, compute.ListClustersRequest{})
+	list, err := collectAll(w.ListClustersIter(ctx, clusters.ListClustersRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list clusters: %w", err)
 	}
 
 	var all []ClusterState
-	for i := range clusters {
-		all = append(all, clusterToState(&clusters[i]))
+	for _, c := range list {
+		all = append(all, clusterToState(c))
 	}
 
 	return all, nil

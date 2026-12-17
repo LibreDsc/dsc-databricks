@@ -6,19 +6,17 @@ import (
 	"strconv"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go"
-	"github.com/databricks/databricks-sdk-go/apierr"
-	"github.com/databricks/databricks-sdk-go/service/settings"
+	"github.com/databricks/sdk-go/settings/v2"
 )
 
 // WorkspaceSettingState represents the state of a single workspace setting.
 type WorkspaceSettingState struct {
 	dsc.ExistProperty
-	SettingName string `json:"setting_name" description:"Name of the workspace setting. Valid values: aibi_dashboard_embedding_access_policy, automatic_cluster_update, compliance_security_profile, dashboard_email_subscriptions, default_namespace, default_warehouse_id, disable_legacy_access, disable_legacy_dbfs, enable_export_notebook, enable_notebook_table_clipboard, enable_results_downloading, enhanced_security_monitoring, llm_proxy_partner_powered, restrict_workspace_admins, sql_results_download."`
+	SettingName string `json:"setting_name" description:"Name of the workspace setting. Valid values: aibi_dashboard_embedding_access_policy, automatic_cluster_update, compliance_security_profile, dashboard_email_subscriptions, default_namespace, default_warehouse_id, disable_legacy_access, disable_legacy_dbfs, enable_export_notebook, enable_notebook_table_clipboard, enable_results_downloading, enhanced_security_monitoring, llm_proxy_partner_powered, repo_allowlist_permission, restrict_workspace_admins, sql_results_download."`
 	// value is always serialized (no omitempty) so a never-written setting
 	// reads back as an explicit empty string
-	Value string `json:"value" dsc:"optional" description:"The setting value. For boolean settings use 'true' or 'false'. For string settings use the string value. For enum settings use the enum constant (e.g. ALLOW_ALL, RESTRICT_TOKENS_AND_JOB_RUN_AS, ALLOW_APPROVED_DOMAINS)."`
-	Etag        string `json:"etag,omitempty" description:"Etag for optimistic concurrency control. Populated on read, used for updates. (read-only)"`
+	Value string `json:"value" dsc:"optional" description:"The setting value. For boolean settings use 'true' or 'false'. For string settings use the string value. For enum settings use the enum constant (e.g. ALLOW_ALL, RESTRICT_TOKENS_AND_JOB_RUN_AS, ALLOW_APPROVED_DOMAINS, ALLOWLISTED_COMMIT_PUSH)."`
+	Etag  string `json:"etag,omitempty" description:"Deprecated. The Settings v2 API does not use etags; always empty and retained only for schema compatibility. (read-only)"`
 }
 
 func workspaceSettingConfig() dsc.ResourceConfig {
@@ -38,418 +36,138 @@ func workspaceSettingConfig() dsc.ResourceConfig {
 // WorkspaceSettingHandler handles WorkspaceSetting resource operations.
 type WorkspaceSettingHandler struct{}
 
-// settingDef describes how to get and update a single workspace setting via
-// the SDK. The get function reads current value+etag; the update function
-// applies a new value using the supplied etag for optimistic concurrency.
+// settingKind selects which value message a setting uses in the Settings v2
+// API (GET/PATCH /api/2.1/settings/{name}).
+type settingKind int
+
+const (
+	settingBoolean settingKind = iota
+	settingString
+	settingInteger
+	settingRestrictWorkspaceAdmins
+	settingAibiAccessPolicy
+	settingAutomaticClusterUpdate
+	settingRepoAllowlistPermission
+)
+
+// settingDef maps a resource-facing setting_name to its Settings v2 API name
+// and value kind.
 type settingDef struct {
-	get    func(ctx context.Context, w *databricks.WorkspaceClient) (value string, etag string, err error)
-	update func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error
+	apiName string
+	kind    settingKind
 }
 
-// settingRegistry maps setting_name values to their SDK operations.
+// settingRegistry maps setting_name values to their Settings v2 definitions.
+// The API names are the keys listed in the Databricks "Settings API keys
+// reference"; the workspace's own list is available from
+// GET /api/2.1/settings-metadata. default_warehouse_id,
+// dashboard_email_subscriptions and sql_results_download are not in that
+// reference: their names are carried over from the 2.0 typed settings API.
 var settingRegistry = map[string]settingDef{
-	"default_namespace": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.DefaultNamespace().Get(ctx, settings.GetDefaultNamespaceSettingRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return resp.Namespace.Value, resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			_, err := w.Settings.DefaultNamespace().Update(ctx, settings.UpdateDefaultNamespaceSettingRequest{
-				AllowMissing: true,
-				FieldMask:    "namespace.value",
-				Setting: settings.DefaultNamespaceSetting{
-					Etag:        etag,
-					SettingName: "default",
-					Namespace:   settings.StringMessage{Value: value},
-				},
-			})
-			return err
-		},
-	},
-	"default_warehouse_id": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.DefaultWarehouseId().Get(ctx, settings.GetDefaultWarehouseIdRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return resp.StringVal.Value, resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			_, err := w.Settings.DefaultWarehouseId().Update(ctx, settings.UpdateDefaultWarehouseIdRequest{
-				AllowMissing: true,
-				FieldMask:    "string_val.value",
-				Setting: settings.DefaultWarehouseId{
-					Etag:        etag,
-					SettingName: "default",
-					StringVal:   settings.StringMessage{Value: value},
-				},
-			})
-			return err
-		},
-	},
-	"restrict_workspace_admins": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.RestrictWorkspaceAdmins().Get(ctx, settings.GetRestrictWorkspaceAdminsSettingRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return string(resp.RestrictWorkspaceAdmins.Status), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			_, err := w.Settings.RestrictWorkspaceAdmins().Update(ctx, settings.UpdateRestrictWorkspaceAdminsSettingRequest{
-				AllowMissing: true,
-				FieldMask:    "restrict_workspace_admins.status",
-				Setting: settings.RestrictWorkspaceAdminsSetting{
-					Etag:        etag,
-					SettingName: "default",
-					RestrictWorkspaceAdmins: settings.RestrictWorkspaceAdminsMessage{
-						Status: settings.RestrictWorkspaceAdminsMessageStatus(value),
-					},
-				},
-			})
-			return err
-		},
-	},
-	"enhanced_security_monitoring": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.EnhancedSecurityMonitoring().Get(ctx, settings.GetEnhancedSecurityMonitoringSettingRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return strconv.FormatBool(resp.EnhancedSecurityMonitoringWorkspace.IsEnabled), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("enhanced_security_monitoring value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.EnhancedSecurityMonitoring().Update(ctx, settings.UpdateEnhancedSecurityMonitoringSettingRequest{
-				AllowMissing: true,
-				FieldMask:    "enhanced_security_monitoring_workspace.is_enabled",
-				Setting: settings.EnhancedSecurityMonitoringSetting{
-					Etag:        etag,
-					SettingName: "default",
-					EnhancedSecurityMonitoringWorkspace: settings.EnhancedSecurityMonitoring{
-						IsEnabled:       b,
-						ForceSendFields: []string{"IsEnabled"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"compliance_security_profile": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.ComplianceSecurityProfile().Get(ctx, settings.GetComplianceSecurityProfileSettingRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return strconv.FormatBool(resp.ComplianceSecurityProfileWorkspace.IsEnabled), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("compliance_security_profile value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.ComplianceSecurityProfile().Update(ctx, settings.UpdateComplianceSecurityProfileSettingRequest{
-				AllowMissing: true,
-				FieldMask:    "compliance_security_profile_workspace.is_enabled",
-				Setting: settings.ComplianceSecurityProfileSetting{
-					Etag:        etag,
-					SettingName: "default",
-					ComplianceSecurityProfileWorkspace: settings.ComplianceSecurityProfile{
-						IsEnabled:       b,
-						ForceSendFields: []string{"IsEnabled"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"automatic_cluster_update": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.AutomaticClusterUpdate().Get(ctx, settings.GetAutomaticClusterUpdateSettingRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return strconv.FormatBool(resp.AutomaticClusterUpdateWorkspace.Enabled), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("automatic_cluster_update value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.AutomaticClusterUpdate().Update(ctx, settings.UpdateAutomaticClusterUpdateSettingRequest{
-				AllowMissing: true,
-				FieldMask:    "automatic_cluster_update_workspace.enabled",
-				Setting: settings.AutomaticClusterUpdateSetting{
-					Etag:        etag,
-					SettingName: "default",
-					AutomaticClusterUpdateWorkspace: settings.ClusterAutoRestartMessage{
-						Enabled:         b,
-						ForceSendFields: []string{"Enabled"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"dashboard_email_subscriptions": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.DashboardEmailSubscriptions().Get(ctx, settings.GetDashboardEmailSubscriptionsRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return strconv.FormatBool(resp.BooleanVal.Value), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("dashboard_email_subscriptions value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.DashboardEmailSubscriptions().Update(ctx, settings.UpdateDashboardEmailSubscriptionsRequest{
-				AllowMissing: true,
-				FieldMask:    "boolean_val.value",
-				Setting: settings.DashboardEmailSubscriptions{
-					Etag:        etag,
-					SettingName: "default",
-					BooleanVal: settings.BooleanMessage{
-						Value:           b,
-						ForceSendFields: []string{"Value"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"disable_legacy_access": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.DisableLegacyAccess().Get(ctx, settings.GetDisableLegacyAccessRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return strconv.FormatBool(resp.DisableLegacyAccess.Value), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("disable_legacy_access value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.DisableLegacyAccess().Update(ctx, settings.UpdateDisableLegacyAccessRequest{
-				AllowMissing: true,
-				FieldMask:    "disable_legacy_access.value",
-				Setting: settings.DisableLegacyAccess{
-					Etag:        etag,
-					SettingName: "default",
-					DisableLegacyAccess: settings.BooleanMessage{
-						Value:           b,
-						ForceSendFields: []string{"Value"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"disable_legacy_dbfs": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.DisableLegacyDbfs().Get(ctx, settings.GetDisableLegacyDbfsRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return strconv.FormatBool(resp.DisableLegacyDbfs.Value), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("disable_legacy_dbfs value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.DisableLegacyDbfs().Update(ctx, settings.UpdateDisableLegacyDbfsRequest{
-				AllowMissing: true,
-				FieldMask:    "disable_legacy_dbfs.value",
-				Setting: settings.DisableLegacyDbfs{
-					Etag:        etag,
-					SettingName: "default",
-					DisableLegacyDbfs: settings.BooleanMessage{
-						Value:           b,
-						ForceSendFields: []string{"Value"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"llm_proxy_partner_powered": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.LlmProxyPartnerPoweredWorkspace().Get(ctx, settings.GetLlmProxyPartnerPoweredWorkspaceRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return strconv.FormatBool(resp.BooleanVal.Value), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("llm_proxy_partner_powered value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.LlmProxyPartnerPoweredWorkspace().Update(ctx, settings.UpdateLlmProxyPartnerPoweredWorkspaceRequest{
-				AllowMissing: true,
-				FieldMask:    "boolean_val.value",
-				Setting: settings.LlmProxyPartnerPoweredWorkspace{
-					Etag:        etag,
-					SettingName: "default",
-					BooleanVal: settings.BooleanMessage{
-						Value:           b,
-						ForceSendFields: []string{"Value"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"sql_results_download": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.SqlResultsDownload().Get(ctx, settings.GetSqlResultsDownloadRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return strconv.FormatBool(resp.BooleanVal.Value), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("sql_results_download value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.SqlResultsDownload().Update(ctx, settings.UpdateSqlResultsDownloadRequest{
-				AllowMissing: true,
-				FieldMask:    "boolean_val.value",
-				Setting: settings.SqlResultsDownload{
-					Etag:        etag,
-					SettingName: "default",
-					BooleanVal: settings.BooleanMessage{
-						Value:           b,
-						ForceSendFields: []string{"Value"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"aibi_dashboard_embedding_access_policy": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.AibiDashboardEmbeddingAccessPolicy().Get(ctx, settings.GetAibiDashboardEmbeddingAccessPolicySettingRequest{})
-			if err != nil {
-				return "", "", err
-			}
-			return string(resp.AibiDashboardEmbeddingAccessPolicy.AccessPolicyType), resp.Etag, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, etag string) error {
-			_, err := w.Settings.AibiDashboardEmbeddingAccessPolicy().Update(ctx, settings.UpdateAibiDashboardEmbeddingAccessPolicySettingRequest{
-				AllowMissing: true,
-				FieldMask:    "aibi_dashboard_embedding_access_policy.access_policy_type",
-				Setting: settings.AibiDashboardEmbeddingAccessPolicySetting{
-					Etag:        etag,
-					SettingName: "default",
-					AibiDashboardEmbeddingAccessPolicy: settings.AibiDashboardEmbeddingAccessPolicy{
-						AccessPolicyType: settings.AibiDashboardEmbeddingAccessPolicyAccessPolicyType(value),
-					},
-				},
-			})
-			return err
-		},
-	},
-	"enable_export_notebook": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.EnableExportNotebook().GetEnableExportNotebook(ctx)
-			if err != nil {
-				return "", "", err
-			}
-			if resp.BooleanVal != nil {
-				return strconv.FormatBool(resp.BooleanVal.Value), resp.SettingName, nil
-			}
-			return "", resp.SettingName, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, _ string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("enable_export_notebook value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.EnableExportNotebook().PatchEnableExportNotebook(ctx, settings.UpdateEnableExportNotebookRequest{
-				AllowMissing: true,
-				FieldMask:    "boolean_val.value",
-				Setting: settings.EnableExportNotebook{
-					SettingName: "default",
-					BooleanVal: &settings.BooleanMessage{
-						Value:           b,
-						ForceSendFields: []string{"Value"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"enable_notebook_table_clipboard": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.EnableNotebookTableClipboard().GetEnableNotebookTableClipboard(ctx)
-			if err != nil {
-				return "", "", err
-			}
-			if resp.BooleanVal != nil {
-				return strconv.FormatBool(resp.BooleanVal.Value), resp.SettingName, nil
-			}
-			return "", resp.SettingName, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, _ string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("enable_notebook_table_clipboard value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.EnableNotebookTableClipboard().PatchEnableNotebookTableClipboard(ctx, settings.UpdateEnableNotebookTableClipboardRequest{
-				AllowMissing: true,
-				FieldMask:    "boolean_val.value",
-				Setting: settings.EnableNotebookTableClipboard{
-					SettingName: "default",
-					BooleanVal: &settings.BooleanMessage{
-						Value:           b,
-						ForceSendFields: []string{"Value"},
-					},
-				},
-			})
-			return err
-		},
-	},
-	"enable_results_downloading": {
-		get: func(ctx context.Context, w *databricks.WorkspaceClient) (string, string, error) {
-			resp, err := w.Settings.EnableResultsDownloading().GetEnableResultsDownloading(ctx)
-			if err != nil {
-				return "", "", err
-			}
-			if resp.BooleanVal != nil {
-				return strconv.FormatBool(resp.BooleanVal.Value), resp.SettingName, nil
-			}
-			return "", resp.SettingName, nil
-		},
-		update: func(ctx context.Context, w *databricks.WorkspaceClient, value, _ string) error {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return fmt.Errorf("enable_results_downloading value must be 'true' or 'false': %w", err)
-			}
-			_, err = w.Settings.EnableResultsDownloading().PatchEnableResultsDownloading(ctx, settings.UpdateEnableResultsDownloadingRequest{
-				AllowMissing: true,
-				FieldMask:    "boolean_val.value",
-				Setting: settings.EnableResultsDownloading{
-					SettingName: "default",
-					BooleanVal: &settings.BooleanMessage{
-						Value:           b,
-						ForceSendFields: []string{"Value"},
-					},
-				},
-			})
-			return err
-		},
-	},
+	"default_namespace":                      {apiName: "default_namespace_ws", kind: settingString},
+	"default_warehouse_id":                   {apiName: "default_warehouse_id", kind: settingString},
+	"restrict_workspace_admins":              {apiName: "restrict_workspace_admins", kind: settingRestrictWorkspaceAdmins},
+	"enhanced_security_monitoring":           {apiName: "shield_esm_enablement_ws_db", kind: settingBoolean},
+	"compliance_security_profile":            {apiName: "shield_csp_enablement_ws_db", kind: settingBoolean},
+	"automatic_cluster_update":               {apiName: "automatic_cluster_update", kind: settingAutomaticClusterUpdate},
+	"dashboard_email_subscriptions":          {apiName: "dashboard_email_subscriptions", kind: settingBoolean},
+	"disable_legacy_access":                  {apiName: "disable_legacy_access", kind: settingBoolean},
+	"disable_legacy_dbfs":                    {apiName: "disable_legacy_dbfs", kind: settingBoolean},
+	"llm_proxy_partner_powered":              {apiName: "llm_proxy_partner_powered", kind: settingBoolean},
+	"sql_results_download":                   {apiName: "sql_results_download", kind: settingBoolean},
+	"aibi_dashboard_embedding_access_policy": {apiName: "aibi_dash_embed_ws_acc_policy", kind: settingAibiAccessPolicy},
+	"enable_export_notebook":                 {apiName: "enableExportNotebook", kind: settingBoolean},
+	"enable_notebook_table_clipboard":        {apiName: "enableNotebookTableClipboard", kind: settingBoolean},
+	"enable_results_downloading":             {apiName: "enableResultsDownloading", kind: settingBoolean},
+	"repo_allowlist_permission":              {apiName: "repo_allowlist_permission", kind: settingRepoAllowlistPermission},
+}
+
+// settingValue renders a Settings v2 value in the resource's string form. The
+// effective value (what the workspace enforces after defaults and overrides)
+// wins; the stored value is the fallback. The boolean result reports whether
+// any value was present.
+func settingValue(s *settings.Setting) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	switch v := s.EffectiveValue.(type) {
+	case *settings.Setting_EffectiveValue_EffectiveBooleanVal:
+		return strconv.FormatBool(deref(v.EffectiveBooleanVal.Value)), true
+	case *settings.Setting_EffectiveValue_EffectiveStringVal:
+		return deref(v.EffectiveStringVal.Value), true
+	case *settings.Setting_EffectiveValue_EffectiveIntegerVal:
+		return strconv.Itoa(deref(v.EffectiveIntegerVal.Value)), true
+	case *settings.Setting_EffectiveValue_EffectiveRestrictWorkspaceAdmins:
+		return string(v.EffectiveRestrictWorkspaceAdmins.Status), true
+	case *settings.Setting_EffectiveValue_EffectiveAibiDashboardEmbeddingAccessPolicy:
+		return string(v.EffectiveAibiDashboardEmbeddingAccessPolicy.AccessPolicyType), true
+	case *settings.Setting_EffectiveValue_EffectiveAutomaticClusterUpdateWorkspace:
+		return strconv.FormatBool(deref(v.EffectiveAutomaticClusterUpdateWorkspace.Enabled)), true
+	case *settings.Setting_EffectiveValue_EffectiveRepoAllowlistPermission:
+		return string(v.EffectiveRepoAllowlistPermission.Permission), true
+	}
+	switch v := s.Value.(type) {
+	case *settings.Setting_Value_BooleanVal:
+		return strconv.FormatBool(deref(v.BooleanVal.Value)), true
+	case *settings.Setting_Value_StringVal:
+		return deref(v.StringVal.Value), true
+	case *settings.Setting_Value_IntegerVal:
+		return strconv.Itoa(deref(v.IntegerVal.Value)), true
+	case *settings.Setting_Value_RestrictWorkspaceAdmins:
+		return string(v.RestrictWorkspaceAdmins.Status), true
+	case *settings.Setting_Value_AibiDashboardEmbeddingAccessPolicy:
+		return string(v.AibiDashboardEmbeddingAccessPolicy.AccessPolicyType), true
+	case *settings.Setting_Value_AutomaticClusterUpdateWorkspace:
+		return strconv.FormatBool(deref(v.AutomaticClusterUpdateWorkspace.Enabled)), true
+	case *settings.Setting_Value_RepoAllowlistPermission:
+		return string(v.RepoAllowlistPermission.Permission), true
+	}
+	return "", false
+}
+
+// buildSettingPatch builds the Settings v2 patch body for a setting: the
+// value is carried in the message that matches the setting's kind.
+func buildSettingPatch(name string, def settingDef, value string) (*settings.Setting, error) {
+	s := &settings.Setting{Name: new(def.apiName)}
+	switch def.kind {
+	case settingBoolean:
+		b, err := strconv.ParseBool(value)
+		if err != nil {
+			return nil, fmt.Errorf("%s value must be 'true' or 'false': %w", name, err)
+		}
+		s.Value = &settings.Setting_Value_BooleanVal{BooleanVal: settings.BooleanMessage{Value: new(b)}}
+	case settingString:
+		s.Value = &settings.Setting_Value_StringVal{StringVal: settings.StringMessage{Value: new(value)}}
+	case settingInteger:
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			return nil, fmt.Errorf("%s value must be an integer: %w", name, err)
+		}
+		s.Value = &settings.Setting_Value_IntegerVal{IntegerVal: settings.IntegerMessage{Value: new(n)}}
+	case settingRestrictWorkspaceAdmins:
+		s.Value = &settings.Setting_Value_RestrictWorkspaceAdmins{RestrictWorkspaceAdmins: settings.RestrictWorkspaceAdminsMessage{
+			Status: settings.RestrictWorkspaceAdminsMessage_Status(value),
+		}}
+	case settingAibiAccessPolicy:
+		s.Value = &settings.Setting_Value_AibiDashboardEmbeddingAccessPolicy{AibiDashboardEmbeddingAccessPolicy: settings.AibiDashboardEmbeddingAccessPolicy{
+			AccessPolicyType: settings.AibiDashboardEmbeddingAccessPolicy_AccessPolicyType(value),
+		}}
+	case settingAutomaticClusterUpdate:
+		b, err := strconv.ParseBool(value)
+		if err != nil {
+			return nil, fmt.Errorf("%s value must be 'true' or 'false': %w", name, err)
+		}
+		s.Value = &settings.Setting_Value_AutomaticClusterUpdateWorkspace{AutomaticClusterUpdateWorkspace: settings.ClusterAutoRestartMessage{
+			Enabled: new(b),
+		}}
+	case settingRepoAllowlistPermission:
+		s.Value = &settings.Setting_Value_RepoAllowlistPermission{RepoAllowlistPermission: settings.ReposAllowListPermissionMessage{
+			Permission: settings.ReposAllowListPermissionMessage_Permission(value),
+		}}
+	default:
+		return nil, fmt.Errorf("unsupported setting kind for %s", name)
+	}
+	return s, nil
 }
 
 // settingDefaultState returns the state of a setting that has never been
@@ -480,18 +198,17 @@ func (h *WorkspaceSettingHandler) Get(ctx context.Context, in WorkspaceSettingSt
 		return in, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "unsupported setting_name %q", in.SettingName)
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, settings.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "WorkspaceSetting", "setting_name="+in.SettingName)
-	value, etag, err := def.get(ctx, w)
+	resp, err := w.GetPublicWorkspaceSetting(ctx, settings.GetPublicWorkspaceSettingRequest{Name: new(def.apiName)})
 	if err != nil {
-		if apierr.IsMissing(err) {
-			// Settings that were never written (e.g. default_namespace on a
-			// fresh workspace) return 404 from the settings API. The setting
-			// still exists at its server-side default.
+		if isNotFound(err) {
+			// Settings that were never written return 404 from the settings
+			// API. The setting still exists at its server-side default.
 			logInfof(MsgSettingUnset, "WorkspaceSetting", "setting_name="+in.SettingName)
 			return settingDefaultState(in.SettingName), nil
 		}
@@ -499,7 +216,8 @@ func (h *WorkspaceSettingHandler) Get(ctx context.Context, in WorkspaceSettingSt
 		return in, err
 	}
 
-	state := WorkspaceSettingState{SettingName: in.SettingName, Value: value, Etag: etag}
+	value, _ := settingValue(resp)
+	state := WorkspaceSettingState{SettingName: in.SettingName, Value: value}
 	state.SetExist(true)
 	return state, nil
 }
@@ -516,25 +234,21 @@ func (h *WorkspaceSettingHandler) Set(ctx context.Context, desired WorkspaceSett
 	if !ok {
 		return desired, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "unsupported setting_name %q", desired.SettingName)
 	}
+	patch, err := buildSettingPatch(desired.SettingName, def, desired.Value)
+	if err != nil {
+		return desired, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "%v", err)
+	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, settings.NewClient)
 	if err != nil {
 		return desired, err
 	}
 
-	// Read the current etag for optimistic concurrency.
-	_, etag, err := def.get(ctx, w)
-	if err != nil {
-		if !apierr.IsMissing(err) {
-			return desired, fmt.Errorf("failed to read current setting: %w", err)
-		}
-		// Never-written setting: no etag exists yet. Updates send
-		// AllowMissing, so an empty etag performs the first write.
-		etag = ""
-	}
-
 	logInfof(MsgUpdate, "WorkspaceSetting", "setting_name="+desired.SettingName)
-	if err := def.update(ctx, w, desired.Value, etag); err != nil {
+	if _, err := w.PatchPublicWorkspaceSetting(ctx, settings.PatchPublicWorkspaceSettingRequest{
+		Name:    new(def.apiName),
+		Setting: patch,
+	}); err != nil {
 		return desired, fmt.Errorf("failed to update setting %q: %w", desired.SettingName, err)
 	}
 
@@ -542,7 +256,7 @@ func (h *WorkspaceSettingHandler) Set(ctx context.Context, desired WorkspaceSett
 }
 
 // projectWorkspaceSettingUpdate returns the state Set would produce. The
-// post-update etag cannot be predicted, so the current etag is carried over.
+// etag (always empty with the Settings v2 API) carries over from current.
 func projectWorkspaceSettingUpdate(desired, current *WorkspaceSettingState) WorkspaceSettingState {
 	projected := WorkspaceSettingState{
 		SettingName: desired.SettingName,
@@ -561,8 +275,12 @@ func (h *WorkspaceSettingHandler) SetWhatIf(ctx context.Context, desired Workspa
 	); err != nil {
 		return desired, err
 	}
-	if _, ok := settingRegistry[desired.SettingName]; !ok {
+	def, ok := settingRegistry[desired.SettingName]
+	if !ok {
 		return desired, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "unsupported setting_name %q", desired.SettingName)
+	}
+	if _, err := buildSettingPatch(desired.SettingName, def, desired.Value); err != nil {
+		return desired, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "%v", err)
 	}
 
 	current, err := h.Get(ctx, desired)

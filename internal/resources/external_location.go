@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/catalog"
+	"github.com/databricks/sdk-go/uc/externallocations/v1"
 )
 
 // ExternalLocationState represents the full state of a Unity Catalog external
@@ -43,18 +43,18 @@ func externalLocationConfig() dsc.ResourceConfig {
 // ExternalLocationHandler handles ExternalLocation resource operations.
 type ExternalLocationHandler struct{}
 
-func externalLocationInfoToState(e *catalog.ExternalLocationInfo) ExternalLocationState {
+func externalLocationInfoToState(e *externallocations.ExternalLocationInfo) ExternalLocationState {
 	state := ExternalLocationState{
-		Name:           e.Name,
-		URL:            e.Url,
-		CredentialName: e.CredentialName,
-		Comment:        e.Comment,
-		Owner:          e.Owner,
+		Name:           deref(e.Name),
+		URL:            deref(e.Url),
+		CredentialName: deref(e.CredentialName),
+		Comment:        deref(e.Comment),
+		Owner:          deref(e.Owner),
 		IsolationMode:  string(e.IsolationMode),
-		CredentialID:   e.CredentialId,
-		MetastoreID:    e.MetastoreId,
-		ReadOnly:       e.ReadOnly,
-		Fallback:       e.Fallback,
+		CredentialID:   deref(e.CredentialId),
+		MetastoreID:    deref(e.MetastoreId),
+		ReadOnly:       deref(e.ReadOnly),
+		Fallback:       deref(e.Fallback),
 	}
 	state.SetExist(true)
 	return state
@@ -65,13 +65,13 @@ func (h *ExternalLocationHandler) Get(ctx context.Context, in ExternalLocationSt
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, externallocations.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "ExternalLocation", "name="+in.Name)
-	e, err := w.ExternalLocations.GetByName(ctx, in.Name)
+	e, err := w.GetExternalLocation(ctx, externallocations.GetExternalLocationRequest{NameArg: new(in.Name)})
 	if err != nil {
 		logInfof(MsgNotFound, "ExternalLocation", "name="+in.Name)
 		return dsc.NotFound(ExternalLocationState{Name: in.Name}, "ExternalLocation", "name="+in.Name)
@@ -90,24 +90,24 @@ func (h *ExternalLocationHandler) Set(ctx context.Context, desired ExternalLocat
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, externallocations.NewClient)
 	if err != nil {
 		return desired, err
 	}
 
 	if current.ShouldExist() {
 		logInfof(MsgUpdate, "ExternalLocation", "name="+desired.Name)
-		updated, err := w.ExternalLocations.Update(ctx, catalog.UpdateExternalLocation{
-			Name:            desired.Name,
-			Url:             desired.URL,
-			CredentialName:  desired.CredentialName,
-			Comment:         desired.Comment,
-			Owner:           desired.Owner,
-			IsolationMode:   catalog.IsolationMode(desired.IsolationMode),
-			ReadOnly:        desired.ReadOnly,
-			Fallback:        desired.Fallback,
-			SkipValidation:  desired.SkipValidation,
-			ForceSendFields: []string{"ReadOnly", "Fallback"},
+		updated, err := w.UpdateExternalLocation(ctx, externallocations.UpdateExternalLocationRequest{
+			NameArg:        new(desired.Name),
+			Url:            optional(desired.URL),
+			CredentialName: optional(desired.CredentialName),
+			Comment:        optional(desired.Comment),
+			Owner:          optional(desired.Owner),
+			IsolationMode:  externallocations.IsolationMode(desired.IsolationMode),
+			// read_only and fallback are always sent so false is enforced.
+			ReadOnly:       new(desired.ReadOnly),
+			Fallback:       new(desired.Fallback),
+			SkipValidation: optional(desired.SkipValidation),
 		})
 		if err != nil {
 			return desired, fmt.Errorf("failed to update external location: %w", err)
@@ -123,15 +123,14 @@ func (h *ExternalLocationHandler) Set(ctx context.Context, desired ExternalLocat
 	}
 
 	logInfof(MsgCreate, "ExternalLocation", "name="+desired.Name)
-	if _, err := w.ExternalLocations.Create(ctx, catalog.CreateExternalLocation{
-		Name:            desired.Name,
-		Url:             desired.URL,
-		CredentialName:  desired.CredentialName,
-		Comment:         desired.Comment,
-		ReadOnly:        desired.ReadOnly,
-		Fallback:        desired.Fallback,
-		SkipValidation:  desired.SkipValidation,
-		ForceSendFields: []string{"ReadOnly", "Fallback"},
+	if _, err := w.CreateExternalLocation(ctx, externallocations.CreateExternalLocationRequest{
+		Name:           new(desired.Name),
+		Url:            new(desired.URL),
+		CredentialName: new(desired.CredentialName),
+		Comment:        optional(desired.Comment),
+		ReadOnly:       new(desired.ReadOnly),
+		Fallback:       new(desired.Fallback),
+		SkipValidation: optional(desired.SkipValidation),
 	}); err != nil {
 		return desired, fmt.Errorf("failed to create external location: %w", err)
 	}
@@ -139,10 +138,10 @@ func (h *ExternalLocationHandler) Set(ctx context.Context, desired ExternalLocat
 	// Owner and isolation mode are not part of the create API; apply them
 	// with a follow-up update when specified.
 	if desired.Owner != "" || desired.IsolationMode != "" {
-		if _, err := w.ExternalLocations.Update(ctx, catalog.UpdateExternalLocation{
-			Name:          desired.Name,
-			Owner:         desired.Owner,
-			IsolationMode: catalog.IsolationMode(desired.IsolationMode),
+		if _, err := w.UpdateExternalLocation(ctx, externallocations.UpdateExternalLocationRequest{
+			NameArg:       new(desired.Name),
+			Owner:         optional(desired.Owner),
+			IsolationMode: externallocations.IsolationMode(desired.IsolationMode),
 		}); err != nil {
 			return desired, fmt.Errorf("failed to apply post-create external location settings: %w", err)
 		}
@@ -171,9 +170,9 @@ func projectExternalLocationCreate(desired *ExternalLocationState) ExternalLocat
 	return projected
 }
 
-// projectExternalLocationUpdate mirrors catalog.UpdateExternalLocation:
-// read_only and fallback are force-sent (desired always wins); other fields
-// follow omit-empty semantics.
+// projectExternalLocationUpdate mirrors the update request: read_only and
+// fallback are always sent (desired always wins); other fields follow
+// omit-empty semantics.
 func projectExternalLocationUpdate(desired, current *ExternalLocationState) ExternalLocationState {
 	projected := *current
 	projected.ReadOnly = desired.ReadOnly
@@ -241,33 +240,34 @@ func (h *ExternalLocationHandler) Delete(ctx context.Context, in ExternalLocatio
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, externallocations.NewClient)
 	if err != nil {
 		return err
 	}
 
 	logDebugf(MsgDelete, "ExternalLocation", "name="+in.Name)
-	return w.ExternalLocations.Delete(ctx, catalog.DeleteExternalLocationRequest{
-		Name:  in.Name,
-		Force: true,
+	_, err = w.DeleteExternalLocation(ctx, externallocations.DeleteExternalLocationRequest{
+		NameArg: new(in.Name),
+		Force:   new(true),
 	})
+	return err
 }
 
 func (h *ExternalLocationHandler) Export(ctx context.Context, _ ExternalLocationState) ([]ExternalLocationState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, externallocations.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "ExternalLocation")
-	locations, err := w.ExternalLocations.ListAll(ctx, catalog.ListExternalLocationsRequest{})
+	locations, err := collectAll(w.ListExternalLocationsIter(ctx, externallocations.ListExternalLocationsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list external locations: %w", err)
 	}
 
 	var all []ExternalLocationState
-	for i := range locations {
-		all = append(all, externalLocationInfoToState(&locations[i]))
+	for _, e := range locations {
+		all = append(all, externalLocationInfoToState(e))
 	}
 
 	return all, nil

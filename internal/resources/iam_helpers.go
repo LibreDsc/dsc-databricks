@@ -1,7 +1,7 @@
 package resources
 
 import (
-	"github.com/databricks/databricks-sdk-go/service/iam"
+	"github.com/databricks/sdk-go/scim/v1"
 )
 
 // UserComplexValue represents a SCIM complex value (used for emails, entitlements, roles).
@@ -12,38 +12,71 @@ type UserComplexValue struct {
 	Primary bool   `json:"primary,omitempty" description:"Indicates if this is the primary entry."`
 }
 
-// toIamComplexValues converts UserComplexValue slices to iam.ComplexValue slices.
-func toIamComplexValues(vals []UserComplexValue) []iam.ComplexValue {
+// scimFilterEq renders a SCIM equality filter for a single attribute.
+func scimFilterEq(attribute, value string) *string {
+	return new(attribute + " eq \"" + value + "\"")
+}
+
+// toScimComplexValues converts UserComplexValue slices to scim.ComplexValue
+// slices. Zero values become nil pointers so they are omitted on the wire.
+func toScimComplexValues(vals []UserComplexValue) []scim.ComplexValue {
 	if len(vals) == 0 {
 		return nil
 	}
-	out := make([]iam.ComplexValue, len(vals))
+	out := make([]scim.ComplexValue, len(vals))
 	for i, v := range vals {
-		out[i] = iam.ComplexValue{
-			Value:   v.Value,
-			Display: v.Display,
-			Type:    v.Type,
-			Primary: v.Primary,
+		out[i] = scim.ComplexValue{
+			Value:   optional(v.Value),
+			Display: optional(v.Display),
+			Type:    optional(v.Type),
+			Primary: optional(v.Primary),
 		}
 	}
 	return out
 }
 
-// fromIamComplexValues converts iam.ComplexValue slices to UserComplexValue slices.
-func fromIamComplexValues(vals []iam.ComplexValue) []UserComplexValue {
+// fromScimComplexValues converts scim.ComplexValue slices to UserComplexValue slices.
+func fromScimComplexValues(vals []scim.ComplexValue) []UserComplexValue {
 	if len(vals) == 0 {
 		return nil
 	}
 	out := make([]UserComplexValue, len(vals))
 	for i, v := range vals {
 		out[i] = UserComplexValue{
-			Value:   v.Value,
-			Display: v.Display,
-			Type:    v.Type,
-			Primary: v.Primary,
+			Value:   deref(v.Value),
+			Display: deref(v.Display),
+			Type:    deref(v.Type),
+			Primary: deref(v.Primary),
 		}
 	}
 	return out
+}
+
+// toScimAccountComplexValues is toScimComplexValues for the account SCIM API,
+// whose AccountComplexValue type is structurally identical to ComplexValue.
+func toScimAccountComplexValues(vals []UserComplexValue) []scim.AccountComplexValue {
+	converted := toScimComplexValues(vals)
+	if converted == nil {
+		return nil
+	}
+	out := make([]scim.AccountComplexValue, len(converted))
+	for i, v := range converted {
+		out[i] = scim.AccountComplexValue(v)
+	}
+	return out
+}
+
+// fromScimAccountComplexValues converts account SCIM complex values to
+// UserComplexValue slices.
+func fromScimAccountComplexValues(vals []scim.AccountComplexValue) []UserComplexValue {
+	if len(vals) == 0 {
+		return nil
+	}
+	converted := make([]scim.ComplexValue, len(vals))
+	for i, v := range vals {
+		converted[i] = scim.ComplexValue(v)
+	}
+	return fromScimComplexValues(converted)
 }
 
 // setNestedEnum sets an enum constraint on a value property inside an array-of-objects schema property.

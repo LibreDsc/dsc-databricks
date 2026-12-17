@@ -3,6 +3,8 @@ package resources
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/databricks/sdk-go/settings/v2"
 )
 
 // TestSettingDefaultState guards the never-written-setting contract: the
@@ -37,4 +39,229 @@ func TestSettingDefaultState(t *testing.T) {
 	if _, ok := m["etag"]; ok {
 		t.Error("etag should be omitted for a never-written setting")
 	}
+}
+
+func TestSettingRegistryNamesMatchSchemaDescription(t *testing.T) {
+	// Every documented setting_name must resolve to a Settings v2 API name.
+	documented := []string{
+		"aibi_dashboard_embedding_access_policy", "automatic_cluster_update",
+		"compliance_security_profile", "dashboard_email_subscriptions",
+		"default_namespace", "default_warehouse_id", "disable_legacy_access",
+		"disable_legacy_dbfs", "enable_export_notebook",
+		"enable_notebook_table_clipboard", "enable_results_downloading",
+		"enhanced_security_monitoring", "llm_proxy_partner_powered",
+		"repo_allowlist_permission", "restrict_workspace_admins",
+		"sql_results_download",
+	}
+	if len(settingRegistry) != len(documented) {
+		t.Errorf("registry has %d entries, want %d", len(settingRegistry), len(documented))
+	}
+	for _, name := range documented {
+		def, ok := settingRegistry[name]
+		if !ok || def.apiName == "" {
+			t.Errorf("setting %q missing from registry or has no API name", name)
+		}
+	}
+}
+
+// TestSettingRegistryAPINames pins the Settings v2 keys whose spelling differs
+// from the resource-facing setting_name, as listed in the Databricks
+// "Settings API keys reference".
+func TestSettingRegistryAPINames(t *testing.T) {
+	want := map[string]string{
+		"default_namespace":                      "default_namespace_ws",
+		"enhanced_security_monitoring":           "shield_esm_enablement_ws_db",
+		"compliance_security_profile":            "shield_csp_enablement_ws_db",
+		"aibi_dashboard_embedding_access_policy": "aibi_dash_embed_ws_acc_policy",
+		"enable_export_notebook":                 "enableExportNotebook",
+		"enable_notebook_table_clipboard":        "enableNotebookTableClipboard",
+		"enable_results_downloading":             "enableResultsDownloading",
+		"repo_allowlist_permission":              "repo_allowlist_permission",
+	}
+	for name, apiName := range want {
+		if got := settingRegistry[name].apiName; got != apiName {
+			t.Errorf("settingRegistry[%q].apiName = %q, want %q", name, got, apiName)
+		}
+	}
+}
+
+func TestSettingValue(t *testing.T) {
+	tests := []struct {
+		setting *settings.Setting
+		name    string
+		want    string
+		wantOK  bool
+	}{
+		{name: "nil setting", setting: nil},
+		{name: "no value", setting: &settings.Setting{Name: new("x")}},
+		{
+			name: "effective value wins over stored value",
+			setting: &settings.Setting{
+				Value:          &settings.Setting_Value_BooleanVal{BooleanVal: settings.BooleanMessage{Value: new(false)}},
+				EffectiveValue: &settings.Setting_EffectiveValue_EffectiveBooleanVal{EffectiveBooleanVal: settings.BooleanMessage{Value: new(true)}},
+			},
+			want: "true", wantOK: true,
+		},
+		{
+			name:    "stored string without effective value",
+			setting: &settings.Setting{Value: &settings.Setting_Value_StringVal{StringVal: settings.StringMessage{Value: new("main")}}},
+			want:    "main", wantOK: true,
+		},
+		{
+			name:    "effective integer",
+			setting: &settings.Setting{EffectiveValue: &settings.Setting_EffectiveValue_EffectiveIntegerVal{EffectiveIntegerVal: settings.IntegerMessage{Value: new(5)}}},
+			want:    "5", wantOK: true,
+		},
+		{
+			name: "restrict workspace admins",
+			setting: &settings.Setting{EffectiveValue: &settings.Setting_EffectiveValue_EffectiveRestrictWorkspaceAdmins{
+				EffectiveRestrictWorkspaceAdmins: settings.RestrictWorkspaceAdminsMessage{Status: settings.RestrictWorkspaceAdminsMessage_Status_AllowAll},
+			}},
+			want: "ALLOW_ALL", wantOK: true,
+		},
+		{
+			name: "aibi access policy",
+			setting: &settings.Setting{Value: &settings.Setting_Value_AibiDashboardEmbeddingAccessPolicy{
+				AibiDashboardEmbeddingAccessPolicy: settings.AibiDashboardEmbeddingAccessPolicy{AccessPolicyType: settings.AibiDashboardEmbeddingAccessPolicy_AccessPolicyType_AllowApprovedDomains},
+			}},
+			want: "ALLOW_APPROVED_DOMAINS", wantOK: true,
+		},
+		{
+			name: "automatic cluster update",
+			setting: &settings.Setting{EffectiveValue: &settings.Setting_EffectiveValue_EffectiveAutomaticClusterUpdateWorkspace{
+				EffectiveAutomaticClusterUpdateWorkspace: settings.ClusterAutoRestartMessage{Enabled: new(true)},
+			}},
+			want: "true", wantOK: true,
+		},
+		{
+			name: "effective repo allowlist permission wins over stored value",
+			setting: &settings.Setting{
+				Value: &settings.Setting_Value_RepoAllowlistPermission{
+					RepoAllowlistPermission: settings.ReposAllowListPermissionMessage{Permission: settings.ReposAllowListPermissionMessage_Permission_AllRepos},
+				},
+				EffectiveValue: &settings.Setting_EffectiveValue_EffectiveRepoAllowlistPermission{
+					EffectiveRepoAllowlistPermission: settings.ReposAllowListPermissionMessage{Permission: settings.ReposAllowListPermissionMessage_Permission_AllowlistedCommitPush},
+				},
+			},
+			want: "ALLOWLISTED_COMMIT_PUSH", wantOK: true,
+		},
+		{
+			name: "stored repo allowlist permission",
+			setting: &settings.Setting{Value: &settings.Setting_Value_RepoAllowlistPermission{
+				RepoAllowlistPermission: settings.ReposAllowListPermissionMessage{Permission: settings.ReposAllowListPermissionMessage_Permission_AllRepos},
+			}},
+			want: "ALL_REPOS", wantOK: true,
+		},
+		{
+			name:    "boolean message without value reads false",
+			setting: &settings.Setting{Value: &settings.Setting_Value_BooleanVal{}},
+			want:    "false", wantOK: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := settingValue(tt.setting)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("settingValue() = (%q, %v), want (%q, %v)", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestBuildSettingPatch(t *testing.T) {
+	t.Run("boolean", func(t *testing.T) {
+		s, err := buildSettingPatch("sql_results_download", settingRegistry["sql_results_download"], "true")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if deref(s.Name) != "sql_results_download" {
+			t.Errorf("Name = %v, want API name", s.Name)
+		}
+		v, ok := s.Value.(*settings.Setting_Value_BooleanVal)
+		if !ok || !deref(v.BooleanVal.Value) {
+			t.Errorf("Value = %#v, want boolean_val true", s.Value)
+		}
+	})
+
+	t.Run("boolean rejects non-boolean input", func(t *testing.T) {
+		if _, err := buildSettingPatch("sql_results_download", settingRegistry["sql_results_download"], "yes"); err == nil {
+			t.Error("expected error for non-boolean value")
+		}
+	})
+
+	t.Run("string uses the API name", func(t *testing.T) {
+		s, err := buildSettingPatch("default_namespace", settingRegistry["default_namespace"], "main")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if deref(s.Name) != "default_namespace_ws" {
+			t.Errorf("Name = %v, want default_namespace_ws", s.Name)
+		}
+		v, ok := s.Value.(*settings.Setting_Value_StringVal)
+		if !ok || deref(v.StringVal.Value) != "main" {
+			t.Errorf("Value = %#v, want string_val main", s.Value)
+		}
+	})
+
+	t.Run("restrict workspace admins", func(t *testing.T) {
+		s, err := buildSettingPatch("restrict_workspace_admins", settingRegistry["restrict_workspace_admins"], "RESTRICT_TOKENS_AND_JOB_RUN_AS")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		v, ok := s.Value.(*settings.Setting_Value_RestrictWorkspaceAdmins)
+		if !ok || v.RestrictWorkspaceAdmins.Status != settings.RestrictWorkspaceAdminsMessage_Status_RestrictTokensAndJobRunAs {
+			t.Errorf("Value = %#v, want restrict_workspace_admins status", s.Value)
+		}
+	})
+
+	t.Run("aibi access policy", func(t *testing.T) {
+		s, err := buildSettingPatch("aibi_dashboard_embedding_access_policy", settingRegistry["aibi_dashboard_embedding_access_policy"], "DENY_ALL_DOMAINS")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		v, ok := s.Value.(*settings.Setting_Value_AibiDashboardEmbeddingAccessPolicy)
+		if !ok || v.AibiDashboardEmbeddingAccessPolicy.AccessPolicyType != settings.AibiDashboardEmbeddingAccessPolicy_AccessPolicyType_DenyAllDomains {
+			t.Errorf("Value = %#v, want access policy", s.Value)
+		}
+	})
+
+	t.Run("automatic cluster update", func(t *testing.T) {
+		s, err := buildSettingPatch("automatic_cluster_update", settingRegistry["automatic_cluster_update"], "false")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		v, ok := s.Value.(*settings.Setting_Value_AutomaticClusterUpdateWorkspace)
+		if !ok || v.AutomaticClusterUpdateWorkspace.Enabled == nil || *v.AutomaticClusterUpdateWorkspace.Enabled {
+			t.Errorf("Value = %#v, want enabled=false", s.Value)
+		}
+	})
+
+	t.Run("repo allowlist permission", func(t *testing.T) {
+		s, err := buildSettingPatch("repo_allowlist_permission", settingRegistry["repo_allowlist_permission"], "ALLOWLISTED_CLONE_COMMIT_PUSH")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if deref(s.Name) != "repo_allowlist_permission" {
+			t.Errorf("Name = %v, want repo_allowlist_permission", s.Name)
+		}
+		v, ok := s.Value.(*settings.Setting_Value_RepoAllowlistPermission)
+		if !ok || v.RepoAllowlistPermission.Permission != settings.ReposAllowListPermissionMessage_Permission_AllowlistedCloneCommitPush {
+			t.Errorf("Value = %#v, want repo_allowlist_permission permission", s.Value)
+		}
+	})
+
+	t.Run("integer", func(t *testing.T) {
+		s, err := buildSettingPatch("n", settingDef{apiName: "n", kind: settingInteger}, "7")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		v, ok := s.Value.(*settings.Setting_Value_IntegerVal)
+		if !ok || deref(v.IntegerVal.Value) != 7 {
+			t.Errorf("Value = %#v, want integer_val 7", s.Value)
+		}
+		if _, err := buildSettingPatch("n", settingDef{apiName: "n", kind: settingInteger}, "x"); err == nil {
+			t.Error("expected error for non-integer value")
+		}
+	})
 }

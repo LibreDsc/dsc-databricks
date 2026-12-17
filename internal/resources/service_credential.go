@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/catalog"
+	uccredentials "github.com/databricks/sdk-go/uc/credentials/v1"
 )
 
 // ServiceCredentialState represents the full state of a Unity Catalog
@@ -15,13 +15,13 @@ type ServiceCredentialState struct {
 	AzureManagedIdentity  *AzureManagedIdentityState  `json:"azure_managed_identity,omitempty" description:"Azure managed identity credential configuration."`
 	AzureServicePrincipal *AzureServicePrincipalState `json:"azure_service_principal,omitempty" description:"Azure service principal credential configuration."`
 	Name                  string                      `json:"name" description:"Name of the credential. Unique among storage and service credentials within the metastore."`
-	Purpose               string                      `json:"purpose,omitempty" description:"Purpose of the credential: SERVICE or STORAGE. Defaults to SERVICE when creating. (create-only)" enum:"SERVICE,STORAGE"`
+	Purpose               string                      `json:"purpose,omitempty" description:"Deprecated. The Credentials API no longer accepts or returns a purpose; the value is ignored and retained only for schema compatibility." enum:"SERVICE,STORAGE"`
 	Comment               string                      `json:"comment,omitempty" description:"User-provided free-form text description."`
 	Owner                 string                      `json:"owner,omitempty" description:"Username of the current owner of the credential."`
 	IsolationMode         string                      `json:"isolation_mode,omitempty" description:"Whether the credential is accessible from all workspaces or a specific set. Valid values: ISOLATION_MODE_ISOLATED, ISOLATION_MODE_OPEN." enum:"ISOLATION_MODE_ISOLATED,ISOLATION_MODE_OPEN"`
 	ID                    string                      `json:"id,omitempty" description:"Unique identifier of the credential. (read-only)"`
 	MetastoreID           string                      `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)"`
-	ReadOnly              bool                        `json:"read_only" dsc:"optional" description:"Whether the credential is usable only for read operations. Only applicable when purpose is STORAGE."`
+	ReadOnly              bool                        `json:"read_only" dsc:"optional" description:"Whether the credential is usable only for read operations."`
 	SkipValidation        bool                        `json:"skip_validation,omitempty" description:"Skip validation of the credential when creating or updating. Write-only behavior toggle."`
 }
 
@@ -42,44 +42,92 @@ func serviceCredentialConfig() dsc.ResourceConfig {
 // ServiceCredentialHandler handles ServiceCredential resource operations.
 type ServiceCredentialHandler struct{}
 
-// The credentials API uses a single AzureManagedIdentity struct for create,
-// update, and info payloads (unlike the storage credentials API).
-func amiStateToSdk(s *AzureManagedIdentityState) *catalog.AzureManagedIdentity {
-	if s == nil {
-		return nil
+// buildServiceCredentialCreate maps the desired state onto a create request.
+// read_only is always sent so false is enforced; the credential block is a
+// oneof chosen from the managed identity or service principal block.
+func buildServiceCredentialCreate(desired *ServiceCredentialState) uccredentials.CreateCredentialRequest {
+	req := uccredentials.CreateCredentialRequest{
+		Name:           new(desired.Name),
+		Comment:        optional(desired.Comment),
+		ReadOnly:       new(desired.ReadOnly),
+		SkipValidation: optional(desired.SkipValidation),
 	}
-	return &catalog.AzureManagedIdentity{
-		AccessConnectorId: s.AccessConnectorID,
-		ManagedIdentityId: s.ManagedIdentityID,
-		CredentialId:      s.CredentialID,
+	switch {
+	case desired.AzureManagedIdentity != nil:
+		req.Credential = &uccredentials.CreateCredentialRequest_Credential_AzureManagedIdentity{
+			AzureManagedIdentity: *amiStateToCreate(desired.AzureManagedIdentity),
+		}
+	case desired.AzureServicePrincipal != nil:
+		req.Credential = &uccredentials.CreateCredentialRequest_Credential_AzureServicePrincipal{
+			AzureServicePrincipal: *aspStateToSdk(desired.AzureServicePrincipal),
+		}
 	}
+	return req
 }
 
-func amiSdkToState(r *catalog.AzureManagedIdentity) *AzureManagedIdentityState {
-	if r == nil {
-		return nil
+// buildServiceCredentialUpdate maps the desired state onto an update request
+// for an existing credential; the nested credential_id carries over from
+// current when the desired managed identity block omits it.
+func buildServiceCredentialUpdate(desired, current *ServiceCredentialState) uccredentials.UpdateCredentialRequest {
+	req := uccredentials.UpdateCredentialRequest{
+		NameArg:        new(desired.Name),
+		Comment:        optional(desired.Comment),
+		Owner:          optional(desired.Owner),
+		IsolationMode:  uccredentials.IsolationMode(desired.IsolationMode),
+		ReadOnly:       new(desired.ReadOnly),
+		SkipValidation: optional(desired.SkipValidation),
 	}
-	return &AzureManagedIdentityState{
-		AccessConnectorID: r.AccessConnectorId,
-		ManagedIdentityID: r.ManagedIdentityId,
-		CredentialID:      r.CredentialId,
+	switch {
+	case desired.AzureManagedIdentity != nil:
+		req.Credential = &uccredentials.UpdateCredentialRequest_Credential_AzureManagedIdentity{
+			AzureManagedIdentity: *amiStateToUpdate(desired.AzureManagedIdentity, current.AzureManagedIdentity),
+		}
+	case desired.AzureServicePrincipal != nil:
+		req.Credential = &uccredentials.UpdateCredentialRequest_Credential_AzureServicePrincipal{
+			AzureServicePrincipal: *aspStateToSdk(desired.AzureServicePrincipal),
+		}
 	}
+	return req
 }
 
-func credentialInfoToState(c *catalog.CredentialInfo) ServiceCredentialState {
+// serviceCredentialScalars builds the state from the scalar fields shared by
+// the get/create/update response and the list entry types.
+func serviceCredentialScalars(name, comment, owner *string, isolationMode uccredentials.IsolationMode, id, metastoreID *string, readOnly *bool) ServiceCredentialState {
 	state := ServiceCredentialState{
-		Name:                  c.Name,
-		Purpose:               string(c.Purpose),
-		Comment:               c.Comment,
-		Owner:                 c.Owner,
-		IsolationMode:         string(c.IsolationMode),
-		ID:                    c.Id,
-		MetastoreID:           c.MetastoreId,
-		ReadOnly:              c.ReadOnly,
-		AzureManagedIdentity:  amiSdkToState(c.AzureManagedIdentity),
-		AzureServicePrincipal: aspSdkToState(c.AzureServicePrincipal),
+		Name:          deref(name),
+		Comment:       deref(comment),
+		Owner:         deref(owner),
+		IsolationMode: string(isolationMode),
+		ID:            deref(id),
+		MetastoreID:   deref(metastoreID),
+		ReadOnly:      deref(readOnly),
 	}
 	state.SetExist(true)
+	return state
+}
+
+// serviceCredentialFromStorageInfo converts the get/create/update response
+// (which the credentials API shares with storage credentials) to state.
+func serviceCredentialFromStorageInfo(c *uccredentials.StorageCredentialInfo) ServiceCredentialState {
+	state := serviceCredentialScalars(c.Name, c.Comment, c.Owner, c.IsolationMode, c.Id, c.MetastoreId, c.ReadOnly)
+	switch cred := c.Credential.(type) {
+	case *uccredentials.StorageCredentialInfo_Credential_AzureManagedIdentity:
+		state.AzureManagedIdentity = amiSdkToState(&cred.AzureManagedIdentity)
+	case *uccredentials.StorageCredentialInfo_Credential_AzureServicePrincipal:
+		state.AzureServicePrincipal = aspSdkToState(&cred.AzureServicePrincipal)
+	}
+	return state
+}
+
+// credentialInfoToState converts a list entry to state.
+func credentialInfoToState(c *uccredentials.CredentialInfo) ServiceCredentialState {
+	state := serviceCredentialScalars(c.Name, c.Comment, c.Owner, c.IsolationMode, c.Id, c.MetastoreId, c.ReadOnly)
+	switch cred := c.Credential.(type) {
+	case *uccredentials.CredentialInfo_Credential_AzureManagedIdentity:
+		state.AzureManagedIdentity = amiSdkToState(&cred.AzureManagedIdentity)
+	case *uccredentials.CredentialInfo_Credential_AzureServicePrincipal:
+		state.AzureServicePrincipal = aspSdkToState(&cred.AzureServicePrincipal)
+	}
 	return state
 }
 
@@ -88,19 +136,19 @@ func (h *ServiceCredentialHandler) Get(ctx context.Context, in ServiceCredential
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, uccredentials.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "ServiceCredential", "name="+in.Name)
-	c, err := w.Credentials.GetCredentialByNameArg(ctx, in.Name)
+	c, err := w.GetCredential(ctx, uccredentials.GetCredentialRequest{NameArg: new(in.Name)})
 	if err != nil {
 		logInfof(MsgNotFound, "ServiceCredential", "name="+in.Name)
 		return dsc.NotFound(ServiceCredentialState{Name: in.Name}, "ServiceCredential", "name="+in.Name)
 	}
 
-	return credentialInfoToState(c), nil
+	return serviceCredentialFromStorageInfo(c), nil
 }
 
 func (h *ServiceCredentialHandler) Set(ctx context.Context, desired ServiceCredentialState) (ServiceCredentialState, error) {
@@ -113,60 +161,36 @@ func (h *ServiceCredentialHandler) Set(ctx context.Context, desired ServiceCrede
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, uccredentials.NewClient)
 	if err != nil {
 		return desired, err
 	}
 
 	if current.ShouldExist() {
 		logInfof(MsgUpdate, "ServiceCredential", "name="+desired.Name)
-		updated, err := w.Credentials.UpdateCredential(ctx, catalog.UpdateCredentialRequest{
-			NameArg:               desired.Name,
-			Comment:               desired.Comment,
-			Owner:                 desired.Owner,
-			IsolationMode:         catalog.IsolationMode(desired.IsolationMode),
-			ReadOnly:              desired.ReadOnly,
-			SkipValidation:        desired.SkipValidation,
-			AzureManagedIdentity:  updateAmi(desired.AzureManagedIdentity, current.AzureManagedIdentity),
-			AzureServicePrincipal: aspStateToSdk(desired.AzureServicePrincipal),
-			ForceSendFields:       []string{"ReadOnly"},
-		})
+		updated, err := w.UpdateCredential(ctx, buildServiceCredentialUpdate(&desired, &current))
 		if err != nil {
 			return desired, fmt.Errorf("failed to update service credential: %w", err)
 		}
-		return credentialInfoToState(updated), nil
+		return serviceCredentialFromStorageInfo(updated), nil
 	}
 
 	if err := requireAtLeastOneCredentialBlock(desired.AzureManagedIdentity, desired.AzureServicePrincipal); err != nil {
 		return desired, err
 	}
 
-	purpose := desired.Purpose
-	if purpose == "" {
-		purpose = string(catalog.CredentialPurposeService)
-	}
-
 	logInfof(MsgCreate, "ServiceCredential", "name="+desired.Name)
-	if _, err := w.Credentials.CreateCredential(ctx, catalog.CreateCredentialRequest{
-		Name:                  desired.Name,
-		Purpose:               catalog.CredentialPurpose(purpose),
-		Comment:               desired.Comment,
-		ReadOnly:              desired.ReadOnly,
-		SkipValidation:        desired.SkipValidation,
-		AzureManagedIdentity:  amiStateToSdk(desired.AzureManagedIdentity),
-		AzureServicePrincipal: aspStateToSdk(desired.AzureServicePrincipal),
-		ForceSendFields:       []string{"ReadOnly"},
-	}); err != nil {
+	if _, err := w.CreateCredential(ctx, buildServiceCredentialCreate(&desired)); err != nil {
 		return desired, fmt.Errorf("failed to create service credential: %w", err)
 	}
 
 	// Owner and isolation mode are not part of the create API; apply them
 	// with a follow-up update when specified.
 	if desired.Owner != "" || desired.IsolationMode != "" {
-		if _, err := w.Credentials.UpdateCredential(ctx, catalog.UpdateCredentialRequest{
-			NameArg:       desired.Name,
-			Owner:         desired.Owner,
-			IsolationMode: catalog.IsolationMode(desired.IsolationMode),
+		if _, err := w.UpdateCredential(ctx, uccredentials.UpdateCredentialRequest{
+			NameArg:       new(desired.Name),
+			Owner:         optional(desired.Owner),
+			IsolationMode: uccredentials.IsolationMode(desired.IsolationMode),
 		}); err != nil {
 			return desired, fmt.Errorf("failed to apply post-create service credential settings: %w", err)
 		}
@@ -175,32 +199,14 @@ func (h *ServiceCredentialHandler) Set(ctx context.Context, desired ServiceCrede
 	return h.Get(ctx, desired)
 }
 
-// updateAmi builds the managed identity block for update requests, carrying
-// the read-only credential_id over from the current state when the desired
-// block omits it.
-func updateAmi(desired, current *AzureManagedIdentityState) *catalog.AzureManagedIdentity {
-	if desired == nil {
-		return nil
-	}
-	ami := amiStateToSdk(desired)
-	if ami.CredentialId == "" && current != nil {
-		ami.CredentialId = current.CredentialID
-	}
-	return ami
-}
-
 // projectServiceCredentialCreate returns the state Set's create path would
 // produce. id, metastore_id, and the nested credential_id stay empty;
-// client_secret is write-only and omitted; purpose defaults to SERVICE.
-// Owner and isolation_mode are applied by the chained post-create update.
+// client_secret is write-only and omitted; purpose is not returned by the
+// API and stays empty. Owner and isolation_mode are applied by the chained
+// post-create update.
 func projectServiceCredentialCreate(desired *ServiceCredentialState) ServiceCredentialState {
-	purpose := desired.Purpose
-	if purpose == "" {
-		purpose = string(catalog.CredentialPurposeService)
-	}
 	projected := ServiceCredentialState{
 		Name:                  desired.Name,
-		Purpose:               purpose,
 		Comment:               desired.Comment,
 		Owner:                 desired.Owner,
 		IsolationMode:         desired.IsolationMode,
@@ -212,9 +218,9 @@ func projectServiceCredentialCreate(desired *ServiceCredentialState) ServiceCred
 	return projected
 }
 
-// projectServiceCredentialUpdate mirrors catalog.UpdateCredentialRequest:
-// read_only is force-sent (desired always wins); other fields follow
-// omit-empty semantics. purpose is create-only and carries over from current.
+// projectServiceCredentialUpdate mirrors buildServiceCredentialUpdate:
+// read_only is always sent (desired always wins); other fields follow
+// omit-empty semantics.
 func projectServiceCredentialUpdate(desired, current *ServiceCredentialState) ServiceCredentialState {
 	projected := *current
 	projected.ReadOnly = desired.ReadOnly
@@ -268,11 +274,12 @@ func (h *ServiceCredentialHandler) SetWhatIf(ctx context.Context, desired Servic
 }
 
 // normalizeServiceCredentialDesired mirrors the StorageCredential
-// normalization: write-only fields are excluded and server-computed nested
-// fields derive from the actual state.
+// normalization: write-only fields are excluded, the deprecated purpose is
+// ignored, and server-computed nested fields derive from the actual state.
 func normalizeServiceCredentialDesired(desired, actual *ServiceCredentialState) ServiceCredentialState {
 	norm := *desired
 	norm.SkipValidation = false
+	norm.Purpose = ""
 	norm.AzureServicePrincipal = cloneAspWithoutSecret(norm.AzureServicePrincipal)
 	if norm.AzureManagedIdentity != nil {
 		ami := *norm.AzureManagedIdentity
@@ -321,33 +328,34 @@ func (h *ServiceCredentialHandler) Delete(ctx context.Context, in ServiceCredent
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, uccredentials.NewClient)
 	if err != nil {
 		return err
 	}
 
 	logDebugf(MsgDelete, "ServiceCredential", "name="+in.Name)
-	return w.Credentials.DeleteCredential(ctx, catalog.DeleteCredentialRequest{
-		NameArg: in.Name,
-		Force:   true,
+	_, err = w.DeleteCredential(ctx, uccredentials.DeleteCredentialRequest{
+		NameArg: new(in.Name),
+		Force:   new(true),
 	})
+	return err
 }
 
 func (h *ServiceCredentialHandler) Export(ctx context.Context, _ ServiceCredentialState) ([]ServiceCredentialState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, uccredentials.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "ServiceCredential")
-	credentials, err := w.Credentials.ListCredentialsAll(ctx, catalog.ListCredentialsRequest{})
+	list, err := collectAll(w.ListCredentialsIter(ctx, uccredentials.ListCredentialsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list service credentials: %w", err)
 	}
 
 	var all []ServiceCredentialState
-	for i := range credentials {
-		all = append(all, credentialInfoToState(&credentials[i]))
+	for _, c := range list {
+		all = append(all, credentialInfoToState(c))
 	}
 
 	return all, nil

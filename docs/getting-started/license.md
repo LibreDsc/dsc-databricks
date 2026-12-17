@@ -39,13 +39,16 @@ The released binary is statically linked and therefore ships its
 dependencies inside the executable. The direct dependencies and their
 licenses:
 
-| Dependency                                      | License            |
-|-------------------------------------------------|--------------------|
-| [`github.com/databricks/databricks-sdk-go`][01] | Apache License 2.0 |
-| [`github.com/LibreDsc/dsc-go-rdk`][02]          | MIT                |
-| [`golang.org/x/text`][03]                       | BSD 3-Clause       |
+| Dependency                             | License            |
+|----------------------------------------|--------------------|
+| [`github.com/databricks/sdk-go/*`][01] | Apache License 2.0 |
+| [`github.com/LibreDsc/dsc-go-rdk`][02] | MIT                |
+| [`golang.org/x/text`][03]              | BSD 3-Clause       |
 
-Each of those pulls in transitive dependencies of its own. The complete,
+The modular Databricks SDK is consumed as one Go module per API
+(`clusters`, `scim`, `uc/catalogs`, ...) plus its shared `core`, `auth`,
+and `options` modules, all under the same license. Each of those pulls in
+transitive dependencies of its own. The complete,
 version-pinned set lives in [`go.mod`][04]. If you need a full attribution
 report for redistribution, run `go mod download` and inspect the module
 cache, or generate one with a tool such as `go-licenses`.
@@ -58,7 +61,7 @@ by the same MIT license. The site is built with
 
 <!-- Link references -->
 [00]: https://github.com/LibreDsc/dsc-databricks/blob/main/LICENSE
-[01]: https://github.com/databricks/databricks-sdk-go
+[01]: https://github.com/databricks/sdk-go
 [02]: https://github.com/LibreDsc/dsc-go-rdk
 [03]: https://pkg.go.dev/golang.org/x/text
 [04]: https://github.com/LibreDsc/dsc-databricks/blob/main/go.mod

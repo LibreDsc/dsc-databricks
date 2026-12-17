@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/iam"
+	"github.com/databricks/sdk-go/scim/v1"
 )
 
 // GroupState represents the full state of a Databricks group.
@@ -36,17 +36,31 @@ func groupConfig() dsc.ResourceConfig {
 // GroupHandler handles Group resource operations.
 type GroupHandler struct{}
 
-func groupToState(g *iam.Group) GroupState {
+func groupToState(g *scim.Group) GroupState {
 	state := GroupState{
-		DisplayName:  g.DisplayName,
-		ExternalID:   g.ExternalId,
-		ID:           g.Id,
-		Entitlements: fromIamComplexValues(g.Entitlements),
-		Members:      fromIamComplexValues(g.Members),
-		Roles:        fromIamComplexValues(g.Roles),
+		DisplayName:  deref(g.DisplayName),
+		ExternalID:   deref(g.ExternalId),
+		ID:           deref(g.Id),
+		Entitlements: fromScimComplexValues(g.Entitlements),
+		Members:      fromScimComplexValues(g.Members),
+		Roles:        fromScimComplexValues(g.Roles),
 	}
 	state.SetExist(true)
 	return state
+}
+
+// findGroupByDisplayName returns the first group with the given display name,
+// or nil when none exists.
+func findGroupByDisplayName(ctx context.Context, w *scim.Client, displayName string) *scim.Group {
+	for g, err := range w.ListGroupsIter(ctx, scim.ListGroupsRequest{}) {
+		if err != nil {
+			return nil
+		}
+		if deref(g.DisplayName) == displayName {
+			return g
+		}
+	}
+	return nil
 }
 
 func (h *GroupHandler) Get(ctx context.Context, in GroupState) (GroupState, error) {
@@ -54,14 +68,14 @@ func (h *GroupHandler) Get(ctx context.Context, in GroupState) (GroupState, erro
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, scim.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	if in.ID != "" {
 		logDebugf(MsgLookup, "Group", "id="+in.ID)
-		g, err := w.GroupsV2.Get(ctx, iam.GetGroupRequest{Id: in.ID})
+		g, err := w.GetGroup(ctx, scim.GetGroupRequest{Id: new(in.ID)})
 		if err != nil {
 			logInfof(MsgNotFound, "Group", "id="+in.ID)
 			return dsc.NotFound(GroupState{ID: in.ID, DisplayName: in.DisplayName}, "Group", "id="+in.ID)
@@ -70,16 +84,10 @@ func (h *GroupHandler) Get(ctx context.Context, in GroupState) (GroupState, erro
 	}
 
 	logDebugf(MsgLookup, "Group", "display_name="+in.DisplayName)
-	groups, err := w.GroupsV2.ListAll(ctx, iam.ListGroupsRequest{})
-	if err == nil {
-		for _, g := range groups {
-			if g.DisplayName == in.DisplayName {
-				full, err := w.GroupsV2.Get(ctx, iam.GetGroupRequest{Id: g.Id})
-				if err != nil {
-					break
-				}
-				return groupToState(full), nil
-			}
+	if g := findGroupByDisplayName(ctx, w, in.DisplayName); g != nil {
+		// The list response omits members; fetch the full representation.
+		if full, err := w.GetGroup(ctx, scim.GetGroupRequest{Id: g.Id}); err == nil {
+			return groupToState(full), nil
 		}
 	}
 	logInfof(MsgNotFound, "Group", "display_name="+in.DisplayName)
@@ -96,7 +104,7 @@ func (h *GroupHandler) Set(ctx context.Context, desired GroupState) (GroupState,
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, scim.NewClient)
 	if err != nil {
 		return desired, err
 	}
@@ -105,38 +113,37 @@ func (h *GroupHandler) Set(ctx context.Context, desired GroupState) (GroupState,
 		logInfof(MsgUpdate, "Group", "id="+current.ID)
 		// Group exists — build an UpdateGroupRequest from desired state, overlaying
 		// onto the current full state so the SCIM PUT is complete.
-		full, err := w.GroupsV2.Get(ctx, iam.GetGroupRequest{Id: current.ID})
+		full, err := w.GetGroup(ctx, scim.GetGroupRequest{Id: new(current.ID)})
 		if err != nil {
 			return desired, fmt.Errorf("failed to get group for update: %w", err)
 		}
-		update := iam.UpdateGroupRequest{
-			Id:              full.Id,
-			DisplayName:     full.DisplayName,
-			ExternalId:      full.ExternalId,
-			Entitlements:    full.Entitlements,
-			Groups:          full.Groups,
-			Members:         full.Members,
-			Roles:           full.Roles,
-			Schemas:         full.Schemas,
-			ForceSendFields: []string{"DisplayName"},
+		update := scim.UpdateGroupRequest{
+			Id: full.Id,
+			// display_name is always sent; the PUT needs the full representation.
+			DisplayName:  new(deref(full.DisplayName)),
+			ExternalId:   full.ExternalId,
+			Entitlements: full.Entitlements,
+			Groups:       full.Groups,
+			Members:      full.Members,
+			Roles:        full.Roles,
+			Schemas:      full.Schemas,
 		}
 		if desired.DisplayName != "" {
-			update.DisplayName = desired.DisplayName
+			update.DisplayName = new(desired.DisplayName)
 		}
 		if desired.ExternalID != "" {
-			update.ExternalId = desired.ExternalID
-			update.ForceSendFields = append(update.ForceSendFields, "ExternalId")
+			update.ExternalId = new(desired.ExternalID)
 		}
 		if len(desired.Entitlements) > 0 {
-			update.Entitlements = toIamComplexValues(desired.Entitlements)
+			update.Entitlements = toScimComplexValues(desired.Entitlements)
 		}
 		if len(desired.Members) > 0 {
-			update.Members = toIamComplexValues(desired.Members)
+			update.Members = toScimComplexValues(desired.Members)
 		}
 		if len(desired.Roles) > 0 {
-			update.Roles = toIamComplexValues(desired.Roles)
+			update.Roles = toScimComplexValues(desired.Roles)
 		}
-		if err := w.GroupsV2.Update(ctx, update); err != nil {
+		if err := w.UpdateGroup(ctx, update); err != nil {
 			return desired, fmt.Errorf("failed to update group: %w", err)
 		}
 		// Build the after state directly from the applied update values to avoid
@@ -155,12 +162,12 @@ func (h *GroupHandler) Set(ctx context.Context, desired GroupState) (GroupState,
 	if err := requireFields(field{"display_name", desired.DisplayName}); err != nil {
 		return desired, err
 	}
-	created, err := w.GroupsV2.Create(ctx, iam.CreateGroupRequest{
-		DisplayName:  desired.DisplayName,
-		ExternalId:   desired.ExternalID,
-		Entitlements: toIamComplexValues(desired.Entitlements),
-		Members:      toIamComplexValues(desired.Members),
-		Roles:        toIamComplexValues(desired.Roles),
+	created, err := w.CreateGroup(ctx, scim.CreateGroupRequest{
+		DisplayName:  optional(desired.DisplayName),
+		ExternalId:   optional(desired.ExternalID),
+		Entitlements: toScimComplexValues(desired.Entitlements),
+		Members:      toScimComplexValues(desired.Members),
+		Roles:        toScimComplexValues(desired.Roles),
 	})
 	if err != nil {
 		return desired, fmt.Errorf("failed to create group: %w", err)
@@ -240,24 +247,19 @@ func (h *GroupHandler) Delete(ctx context.Context, in GroupState) error {
 		return err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, scim.NewClient)
 	if err != nil {
 		return err
 	}
 
 	if in.ID != "" {
 		logDebugf(MsgDelete, "Group", "id="+in.ID)
-		return w.GroupsV2.Delete(ctx, iam.DeleteGroupRequest{Id: in.ID})
+		return w.DeleteGroup(ctx, scim.DeleteGroupRequest{Id: new(in.ID)})
 	}
 
 	logDebugf(MsgDelete, "Group", "display_name="+in.DisplayName)
-	groups, err := w.GroupsV2.ListAll(ctx, iam.ListGroupsRequest{})
-	if err == nil {
-		for _, g := range groups {
-			if g.DisplayName == in.DisplayName {
-				return w.GroupsV2.Delete(ctx, iam.DeleteGroupRequest{Id: g.Id})
-			}
-		}
+	if g := findGroupByDisplayName(ctx, w, in.DisplayName); g != nil {
+		return w.DeleteGroup(ctx, scim.DeleteGroupRequest{Id: g.Id})
 	}
 	// Already absent — deleting a missing instance succeeds.
 	logInfof(MsgNotFound, "Group", "display_name="+in.DisplayName)
@@ -265,20 +267,20 @@ func (h *GroupHandler) Delete(ctx context.Context, in GroupState) error {
 }
 
 func (h *GroupHandler) Export(ctx context.Context, _ GroupState) ([]GroupState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, scim.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "Group")
-	groups, err := w.GroupsV2.ListAll(ctx, iam.ListGroupsRequest{})
+	groups, err := collectAll(w.ListGroupsIter(ctx, scim.ListGroupsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list groups: %w", err)
 	}
 
 	var allGroups []GroupState
-	for i := range groups {
-		allGroups = append(allGroups, groupToState(&groups[i]))
+	for _, g := range groups {
+		allGroups = append(allGroups, groupToState(g))
 	}
 
 	return allGroups, nil

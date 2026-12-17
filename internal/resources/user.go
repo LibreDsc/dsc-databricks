@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/iam"
+	"github.com/databricks/sdk-go/scim/v1"
 )
 
 // UserState represents the state of a Databricks workspace user.
@@ -20,15 +20,15 @@ type UserState struct {
 	Active       bool               `json:"active" dsc:"optional" description:"If this user is active."`
 }
 
-func (u *UserState) toCreateRequest() iam.CreateUserRequest {
-	return iam.CreateUserRequest{
-		Id:           u.ID,
-		UserName:     u.UserName,
-		DisplayName:  u.DisplayName,
-		Active:       u.Active,
-		Emails:       toIamComplexValues(u.Emails),
-		Entitlements: toIamComplexValues(u.Entitlements),
-		Roles:        toIamComplexValues(u.Roles),
+func (u *UserState) toCreateRequest() scim.CreateUserRequest {
+	return scim.CreateUserRequest{
+		Id:           optional(u.ID),
+		UserName:     optional(u.UserName),
+		DisplayName:  optional(u.DisplayName),
+		Active:       optional(u.Active),
+		Emails:       toScimComplexValues(u.Emails),
+		Entitlements: toScimComplexValues(u.Entitlements),
+		Roles:        toScimComplexValues(u.Roles),
 	}
 }
 
@@ -73,14 +73,14 @@ func (h *UserHandler) Get(ctx context.Context, in UserState) (UserState, error) 
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, scim.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	if in.ID != "" {
 		logDebugf(MsgLookup, "User", "id="+in.ID)
-		user, err := w.UsersV2.Get(ctx, iam.GetUserRequest{Id: in.ID})
+		user, err := w.GetUser(ctx, scim.GetUserRequest{Id: new(in.ID)})
 		if err != nil {
 			logInfof(MsgNotFound, "User", "id="+in.ID)
 			return dsc.NotFound(UserState{ID: in.ID, UserName: in.UserName}, "User", "id="+in.ID)
@@ -89,16 +89,14 @@ func (h *UserHandler) Get(ctx context.Context, in UserState) (UserState, error) 
 	}
 
 	logDebugf(MsgLookup, "User", "user_name="+in.UserName)
-	users := w.UsersV2.List(ctx, iam.ListUsersRequest{
-		Filter: "userName eq \"" + in.UserName + "\"",
-	})
-
-	user, err := users.Next(ctx)
-	if err != nil {
+	user, err := firstOf(w.ListUsersIter(ctx, scim.ListUsersRequest{
+		Filter: scimFilterEq("userName", in.UserName),
+	}))
+	if err != nil || user == nil {
 		logInfof(MsgNotFound, "User", "user_name="+in.UserName)
 		return dsc.NotFound(UserState{UserName: in.UserName}, "User", "user_name="+in.UserName)
 	}
-	return userToState(&user), nil
+	return userToState(user), nil
 }
 
 func (h *UserHandler) Set(ctx context.Context, desired UserState) (UserState, error) {
@@ -111,7 +109,7 @@ func (h *UserHandler) Set(ctx context.Context, desired UserState) (UserState, er
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, scim.NewClient)
 	if err != nil {
 		return desired, err
 	}
@@ -120,25 +118,24 @@ func (h *UserHandler) Set(ctx context.Context, desired UserState) (UserState, er
 		logInfof(MsgUpdate, "User", "id="+current.ID)
 		// User already exists — GET the full user, overlay desired fields, then PUT back.
 		// SCIM PUT requires the complete user representation including schemas, emails, etc.
-		fullUser, err := w.UsersV2.Get(ctx, iam.GetUserRequest{Id: current.ID})
+		fullUser, err := w.GetUser(ctx, scim.GetUserRequest{Id: new(current.ID)})
 		if err != nil {
 			return desired, fmt.Errorf("failed to get user for update: %w", err)
 		}
 		if desired.DisplayName != "" {
-			fullUser.DisplayName = desired.DisplayName
+			fullUser.DisplayName = new(desired.DisplayName)
 		}
-		fullUser.Active = desired.Active
+		fullUser.Active = new(desired.Active)
 		if len(desired.Emails) > 0 {
-			fullUser.Emails = toIamComplexValues(desired.Emails)
+			fullUser.Emails = toScimComplexValues(desired.Emails)
 		}
 		if len(desired.Entitlements) > 0 {
-			fullUser.Entitlements = toIamComplexValues(desired.Entitlements)
+			fullUser.Entitlements = toScimComplexValues(desired.Entitlements)
 		}
 		if len(desired.Roles) > 0 {
-			fullUser.Roles = toIamComplexValues(desired.Roles)
+			fullUser.Roles = toScimComplexValues(desired.Roles)
 		}
-		updateReq := userToUpdateRequest(fullUser)
-		if err := w.UsersV2.Update(ctx, updateReq); err != nil {
+		if err := w.UpdateUser(ctx, userToUpdateRequest(fullUser)); err != nil {
 			return desired, fmt.Errorf("failed to update user: %w", err)
 		}
 		desired.ID = current.ID
@@ -148,7 +145,7 @@ func (h *UserHandler) Set(ctx context.Context, desired UserState) (UserState, er
 		if err := requireFields(field{"user_name", desired.UserName}); err != nil {
 			return desired, err
 		}
-		if _, err := w.UsersV2.Create(ctx, desired.toCreateRequest()); err != nil {
+		if _, err := w.CreateUser(ctx, desired.toCreateRequest()); err != nil {
 			return desired, err
 		}
 	}
@@ -157,7 +154,7 @@ func (h *UserHandler) Set(ctx context.Context, desired UserState) (UserState, er
 }
 
 // projectUserUpdate mirrors Set's SCIM overlay: non-empty desired strings and
-// non-empty slices win, active is always taken from desired (Set force-sends
+// non-empty slices win, active is always taken from desired (Set always sends
 // it), and the id carries over from the current state.
 func projectUserUpdate(desired, current *UserState) UserState {
 	projected := *current
@@ -226,78 +223,77 @@ func (h *UserHandler) Delete(ctx context.Context, in UserState) error {
 		return err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, scim.NewClient)
 	if err != nil {
 		return err
 	}
 
 	if in.ID != "" {
 		logDebugf(MsgDelete, "User", "id="+in.ID)
-		return w.UsersV2.Delete(ctx, iam.DeleteUserRequest{Id: in.ID})
+		return w.DeleteUser(ctx, scim.DeleteUserRequest{Id: new(in.ID)})
 	}
 
 	logDebugf(MsgDelete, "User", "user_name="+in.UserName)
-	users := w.UsersV2.List(ctx, iam.ListUsersRequest{
-		Filter: "userName eq \"" + in.UserName + "\"",
-	})
-
-	user, err := users.Next(ctx)
-	if err != nil {
+	user, err := firstOf(w.ListUsersIter(ctx, scim.ListUsersRequest{
+		Filter: scimFilterEq("userName", in.UserName),
+	}))
+	if err != nil || user == nil {
 		// Already absent — deleting a missing instance succeeds.
 		logInfof(MsgNotFound, "User", "user_name="+in.UserName)
 		return nil
 	}
-	return w.UsersV2.Delete(ctx, iam.DeleteUserRequest{Id: user.Id})
+	return w.DeleteUser(ctx, scim.DeleteUserRequest{Id: user.Id})
 }
 
 func (h *UserHandler) Export(ctx context.Context, _ UserState) ([]UserState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, scim.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "User")
-	users, err := w.UsersV2.ListAll(ctx, iam.ListUsersRequest{})
+	users, err := collectAll(w.ListUsersIter(ctx, scim.ListUsersRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list users: %w", err)
 	}
 
 	var allUsers []UserState
-	for i := range users {
-		allUsers = append(allUsers, userToState(&users[i]))
+	for _, user := range users {
+		allUsers = append(allUsers, userToState(user))
 	}
 
 	return allUsers, nil
 }
 
-func userToState(user *iam.User) UserState {
+func userToState(user *scim.User) UserState {
 	state := UserState{
-		ID:           user.Id,
-		UserName:     user.UserName,
-		DisplayName:  user.DisplayName,
-		Active:       user.Active,
-		Emails:       fromIamComplexValues(user.Emails),
-		Entitlements: fromIamComplexValues(user.Entitlements),
-		Roles:        fromIamComplexValues(user.Roles),
+		ID:           deref(user.Id),
+		UserName:     deref(user.UserName),
+		DisplayName:  deref(user.DisplayName),
+		Active:       deref(user.Active),
+		Emails:       fromScimComplexValues(user.Emails),
+		Entitlements: fromScimComplexValues(user.Entitlements),
+		Roles:        fromScimComplexValues(user.Roles),
 	}
 	state.SetExist(true)
 	return state
 }
 
-// userToUpdateRequest converts a full iam.User (from Get) to an UpdateUserRequest for PUT.
-func userToUpdateRequest(user *iam.User) iam.UpdateUserRequest {
-	return iam.UpdateUserRequest{
-		Id:              user.Id,
-		Active:          user.Active,
-		DisplayName:     user.DisplayName,
-		Emails:          user.Emails,
-		Entitlements:    user.Entitlements,
-		ExternalId:      user.ExternalId,
-		Groups:          user.Groups,
-		Name:            user.Name,
-		Roles:           user.Roles,
-		Schemas:         user.Schemas,
-		UserName:        user.UserName,
-		ForceSendFields: []string{"Active"},
+// userToUpdateRequest converts a full scim.User (from Get) to an
+// UpdateUserRequest for PUT. active is always sent so a false value survives
+// the round trip.
+func userToUpdateRequest(user *scim.User) scim.UpdateUserRequest {
+	return scim.UpdateUserRequest{
+		Id:           user.Id,
+		Active:       new(deref(user.Active)),
+		DisplayName:  user.DisplayName,
+		Emails:       user.Emails,
+		Entitlements: user.Entitlements,
+		ExternalId:   user.ExternalId,
+		Groups:       user.Groups,
+		Name:         user.Name,
+		Roles:        user.Roles,
+		Schemas:      user.Schemas,
+		UserName:     user.UserName,
 	}
 }

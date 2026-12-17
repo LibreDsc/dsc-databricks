@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/catalog"
+	"github.com/databricks/sdk-go/uc/catalogs/v1"
 )
 
 // CatalogState represents the full state of a Unity Catalog catalog.
@@ -44,20 +44,20 @@ func catalogConfig() dsc.ResourceConfig {
 // CatalogHandler handles Catalog resource operations.
 type CatalogHandler struct{}
 
-func catalogInfoToState(c *catalog.CatalogInfo) CatalogState {
+func catalogInfoToState(c *catalogs.CatalogInfo) CatalogState {
 	state := CatalogState{
-		Name:                         c.Name,
-		Comment:                      c.Comment,
-		Owner:                        c.Owner,
+		Name:                         deref(c.Name),
+		Comment:                      deref(c.Comment),
+		Owner:                        deref(c.Owner),
 		IsolationMode:                string(c.IsolationMode),
-		StorageRoot:                  c.StorageRoot,
-		StorageLocation:              c.StorageLocation,
-		ConnectionName:               c.ConnectionName,
-		ProviderName:                 c.ProviderName,
-		ShareName:                    c.ShareName,
-		EnablePredictiveOptimization: string(c.EnablePredictiveOptimization),
+		StorageRoot:                  deref(c.StorageRoot),
+		StorageLocation:              deref(c.StorageLocation),
+		ConnectionName:               deref(c.ConnectionName),
+		ProviderName:                 deref(c.ProviderName),
+		ShareName:                    deref(c.ShareName),
+		EnablePredictiveOptimization: deref(c.EnablePredictiveOptimization),
 		CatalogType:                  string(c.CatalogType),
-		MetastoreID:                  c.MetastoreId,
+		MetastoreID:                  deref(c.MetastoreId),
 		Properties:                   c.Properties,
 		Options:                      c.Options,
 	}
@@ -70,13 +70,13 @@ func (h *CatalogHandler) Get(ctx context.Context, in CatalogState) (CatalogState
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, catalogs.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "Catalog", "name="+in.Name)
-	c, err := w.Catalogs.GetByName(ctx, in.Name)
+	c, err := w.GetCatalog(ctx, catalogs.GetCatalogRequest{NameArg: new(in.Name)})
 	if err != nil {
 		logInfof(MsgNotFound, "Catalog", "name="+in.Name)
 		return dsc.NotFound(CatalogState{Name: in.Name}, "Catalog", "name="+in.Name)
@@ -95,19 +95,19 @@ func (h *CatalogHandler) Set(ctx context.Context, desired CatalogState) (Catalog
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, catalogs.NewClient)
 	if err != nil {
 		return desired, err
 	}
 
 	if current.ShouldExist() {
 		logInfof(MsgUpdate, "Catalog", "name="+desired.Name)
-		updated, err := w.Catalogs.Update(ctx, catalog.UpdateCatalog{
-			Name:                         desired.Name,
-			Comment:                      desired.Comment,
-			Owner:                        desired.Owner,
-			IsolationMode:                catalog.CatalogIsolationMode(desired.IsolationMode),
-			EnablePredictiveOptimization: catalog.EnablePredictiveOptimization(desired.EnablePredictiveOptimization),
+		updated, err := w.UpdateCatalog(ctx, catalogs.UpdateCatalogRequest{
+			NameArg:                      new(desired.Name),
+			Comment:                      optional(desired.Comment),
+			Owner:                        optional(desired.Owner),
+			IsolationMode:                catalogs.CatalogIsolationMode(desired.IsolationMode),
+			EnablePredictiveOptimization: optional(desired.EnablePredictiveOptimization),
 			Properties:                   desired.Properties,
 			Options:                      desired.Options,
 		})
@@ -118,13 +118,13 @@ func (h *CatalogHandler) Set(ctx context.Context, desired CatalogState) (Catalog
 	}
 
 	logInfof(MsgCreate, "Catalog", "name="+desired.Name)
-	created, err := w.Catalogs.Create(ctx, catalog.CreateCatalog{
-		Name:           desired.Name,
-		Comment:        desired.Comment,
-		StorageRoot:    desired.StorageRoot,
-		ConnectionName: desired.ConnectionName,
-		ProviderName:   desired.ProviderName,
-		ShareName:      desired.ShareName,
+	created, err := w.CreateCatalog(ctx, catalogs.CreateCatalogRequest{
+		Name:           new(desired.Name),
+		Comment:        optional(desired.Comment),
+		StorageRoot:    optional(desired.StorageRoot),
+		ConnectionName: optional(desired.ConnectionName),
+		ProviderName:   optional(desired.ProviderName),
+		ShareName:      optional(desired.ShareName),
 		Properties:     desired.Properties,
 		Options:        desired.Options,
 	})
@@ -152,9 +152,9 @@ func projectCatalogCreate(desired *CatalogState) CatalogState {
 	return projected
 }
 
-// projectCatalogUpdate mirrors catalog.UpdateCatalog: the SDK omits empty
-// values, so non-empty desired fields win; immutable and computed fields
-// carry over from the current state.
+// projectCatalogUpdate mirrors the update request: empty values are omitted,
+// so non-empty desired fields win; immutable and computed fields carry over
+// from the current state.
 func projectCatalogUpdate(desired, current *CatalogState) CatalogState {
 	projected := *current
 	if desired.Comment != "" {
@@ -228,34 +228,35 @@ func (h *CatalogHandler) Delete(ctx context.Context, in CatalogState) error {
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, catalogs.NewClient)
 	if err != nil {
 		return err
 	}
 
 	logDebugf(MsgDelete, "Catalog", "name="+in.Name)
-	return w.Catalogs.Delete(ctx, catalog.DeleteCatalogRequest{
-		Name:  in.Name,
-		Force: true,
+	_, err = w.DeleteCatalog(ctx, catalogs.DeleteCatalogRequest{
+		NameArg: new(in.Name),
+		Force:   new(true),
 	})
+	return err
 }
 
 func (h *CatalogHandler) Export(ctx context.Context, _ CatalogState) ([]CatalogState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, catalogs.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "Catalog")
-	catalogs, err := w.Catalogs.ListAll(ctx, catalog.ListCatalogsRequest{})
+	all, err := collectAll(w.ListCatalogsIter(ctx, catalogs.ListCatalogsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list catalogs: %w", err)
 	}
 
-	var all []CatalogState
-	for i := range catalogs {
-		all = append(all, catalogInfoToState(&catalogs[i]))
+	var states []CatalogState
+	for _, c := range all {
+		states = append(states, catalogInfoToState(c))
 	}
 
-	return all, nil
+	return states, nil
 }

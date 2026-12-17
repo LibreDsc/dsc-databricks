@@ -55,6 +55,10 @@ Type: `LibreDsc.Databricks/Cluster`
 | `custom_tags`             | object  | No       | Additional tags for cluster resources.                                                                                 |
 | `_exist`                  | boolean | No       | Whether the instance should exist. Default: `true`.                                                                    |
 
+A cluster has either a fixed size or an autoscale range. `get` and `export`
+report `num_workers` only for fixed-size clusters; an autoscaling cluster
+reports `autoscale_min_workers` and `autoscale_max_workers` instead.
+
 `set` waits for the cluster to reach the `RUNNING` state when creating.
 Updating a `TERMINATED` cluster does not restart it; the new configuration
 applies on the next start. Delete terminates the cluster and then removes it

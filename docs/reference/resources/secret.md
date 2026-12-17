@@ -27,11 +27,12 @@ Type: `LibreDsc.Databricks/Secret`
 | `scope`        | string  | Yes      | Name of the scope the secret belongs to.             |
 | `key`          | string  | Yes      | Unique name identifying the secret within the scope. |
 | `string_value` | string  | No       | Value stored in UTF-8 (MB4) form. Write-only.        |
-| `bytes_value`  | string  | No       | Value stored as bytes. Write-only.                   |
+| `bytes_value`  | string  | No       | Value stored as bytes, base64-encoded. Write-only.   |
 | `_exist`       | boolean | No       | Whether the instance should exist. Default: `true`.  |
 
 `set` requires exactly one of `string_value` or `bytes_value`. Supplying
-neither fails with exit code 4.
+neither fails with exit code 4, as does a `bytes_value` that is not valid
+base64.
 
 ## Capabilities
 

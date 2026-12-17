@@ -3,11 +3,17 @@ package resources
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/settings"
 )
+
+// workspaceConfPath is the workspace configuration endpoint. The modular SDK
+// has no module for it yet, so the resource calls it directly through
+// rawWorkspaceClient.
+const workspaceConfPath = "/api/2.0/workspace-conf"
 
 // WorkspaceConfState represents the state of a single workspace conf key.
 type WorkspaceConfState struct {
@@ -47,28 +53,36 @@ var knownKeys = []string{
 	"enableWorkspaceFilesystem",
 }
 
+// getWorkspaceConf reads the given keys (GET /workspace-conf?keys=a,b).
+func getWorkspaceConf(ctx context.Context, c *rawWorkspaceClient, keys []string) (map[string]string, error) {
+	var result map[string]string
+	query := url.Values{"keys": {strings.Join(keys, ",")}}
+	if err := c.do(ctx, http.MethodGet, workspaceConfPath, query, nil, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 func (h *WorkspaceConfHandler) Get(ctx context.Context, in WorkspaceConfState) (WorkspaceConfState, error) {
 	if err := requireFields(field{"key", in.Key}); err != nil {
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	c, err := newRawWorkspaceClient()
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "WorkspaceConf", "key="+in.Key)
-	result, err := w.WorkspaceConf.GetStatus(ctx, settings.GetStatusRequest{Keys: in.Key})
+	result, err := getWorkspaceConf(ctx, c, []string{in.Key})
 	if err != nil {
 		return in, err
 	}
 
-	if result != nil {
-		if value, ok := (*result)[in.Key]; ok {
-			state := WorkspaceConfState{Key: in.Key, Value: value}
-			state.SetExist(true)
-			return state, nil
-		}
+	if value, ok := result[in.Key]; ok {
+		state := WorkspaceConfState{Key: in.Key, Value: value}
+		state.SetExist(true)
+		return state, nil
 	}
 
 	logInfof(MsgNotFound, "WorkspaceConf", "key="+in.Key)
@@ -80,15 +94,14 @@ func (h *WorkspaceConfHandler) Set(ctx context.Context, desired WorkspaceConfSta
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	c, err := newRawWorkspaceClient()
 	if err != nil {
 		return desired, err
 	}
 
 	logInfof(MsgPut, "WorkspaceConf", "key="+desired.Key)
-	if err := w.WorkspaceConf.SetStatus(ctx, settings.WorkspaceConf{
-		desired.Key: desired.Value,
-	}); err != nil {
+	body := map[string]string{desired.Key: desired.Value}
+	if err := c.do(ctx, http.MethodPatch, workspaceConfPath, nil, body, nil); err != nil {
 		return desired, fmt.Errorf("failed to set configuration %q: %w", desired.Key, err)
 	}
 
@@ -115,26 +128,20 @@ func (h *WorkspaceConfHandler) Delete(_ context.Context, _ WorkspaceConfState) e
 }
 
 func (h *WorkspaceConfHandler) Export(ctx context.Context, _ WorkspaceConfState) ([]WorkspaceConfState, error) {
-	w, err := workspaceClient()
+	c, err := newRawWorkspaceClient()
 	if err != nil {
 		return nil, err
 	}
 
-	// Build a comma-separated list of known keys for a single API call.
+	// Read all known keys in a single API call.
 	logDebugf(MsgListAll, "WorkspaceConf")
-	result, err := w.WorkspaceConf.GetStatus(ctx, settings.GetStatusRequest{
-		Keys: strings.Join(knownKeys, ","),
-	})
+	result, err := getWorkspaceConf(ctx, c, knownKeys)
 	if err != nil {
 		return nil, fmt.Errorf("failed to export workspace configuration: %w", err)
 	}
 
-	if result == nil {
-		return nil, nil
-	}
-
 	var all []WorkspaceConfState
-	for key, value := range *result {
+	for key, value := range result {
 		state := WorkspaceConfState{Key: key, Value: value}
 		state.SetExist(true)
 		all = append(all, state)

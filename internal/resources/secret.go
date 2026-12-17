@@ -2,9 +2,10 @@ package resources
 
 import (
 	"context"
+	"encoding/base64"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/workspace"
+	"github.com/databricks/sdk-go/secrets/v1"
 )
 
 // SecretState represents the state of a Databricks secret. The secret value is
@@ -14,7 +15,7 @@ type SecretState struct {
 	Scope       string `json:"scope" description:"The name of the scope to which the secret will be associated with."`
 	Key         string `json:"key" description:"A unique name to identify the secret."`
 	StringValue string `json:"string_value,omitempty" description:"If specified, note that the value will be stored in UTF-8 (MB4) form."`
-	BytesValue  string `json:"bytes_value,omitempty" description:"If specified, value will be stored as bytes."`
+	BytesValue  string `json:"bytes_value,omitempty" description:"If specified, value will be stored as bytes. Must be base64-encoded."`
 }
 
 func secretConfig() dsc.ResourceConfig {
@@ -36,27 +37,41 @@ func secretConfig() dsc.ResourceConfig {
 // implemented and the DSC engine synthesizes test from Get.
 type SecretHandler struct{}
 
+// buildPutSecretRequest maps the desired secret onto the put request. The
+// value is a oneof: string_value is preferred, otherwise bytes_value is
+// decoded from base64 (the SDK re-encodes it on the wire).
+func buildPutSecretRequest(desired *SecretState) (secrets.PutSecretRequest, error) {
+	req := secrets.PutSecretRequest{Scope: new(desired.Scope), Key: new(desired.Key)}
+	if desired.StringValue != "" {
+		req.Value = &secrets.PutSecretRequest_Value_StringValue{StringValue: desired.StringValue}
+		return req, nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(desired.BytesValue)
+	if err != nil {
+		return req, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "bytes_value must be base64-encoded: %v", err)
+	}
+	req.Value = &secrets.PutSecretRequest_Value_BytesValue{BytesValue: raw}
+	return req, nil
+}
+
 func (h *SecretHandler) Get(ctx context.Context, in SecretState) (SecretState, error) {
 	if err := requireFields(field{"scope", in.Scope}, field{"key", in.Key}); err != nil {
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "Secret", "key="+in.Key+" scope="+in.Scope)
-	secrets := w.Secrets.ListSecrets(ctx, workspace.ListSecretsRequest{Scope: in.Scope})
-	for {
-		secret, err := secrets.Next(ctx)
-		if err != nil {
-			break
-		}
-		if secret.Key == in.Key {
-			state := SecretState{Scope: in.Scope, Key: in.Key}
-			state.SetExist(true)
-			return state, nil
+	if resp, err := w.ListSecrets(ctx, secrets.ListSecretsRequest{Scope: new(in.Scope)}); err == nil {
+		for i := range resp.Secrets {
+			if deref(resp.Secrets[i].Key) == in.Key {
+				state := SecretState{Scope: in.Scope, Key: in.Key}
+				state.SetExist(true)
+				return state, nil
+			}
 		}
 	}
 	logInfof(MsgNotFound, "Secret", "key="+in.Key+" scope="+in.Scope)
@@ -71,18 +86,18 @@ func (h *SecretHandler) Set(ctx context.Context, desired SecretState) (SecretSta
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	req, err := buildPutSecretRequest(&desired)
+	if err != nil {
+		return desired, err
+	}
+
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return desired, err
 	}
 
 	logInfof(MsgPut, "Secret", "key="+desired.Key+" scope="+desired.Scope)
-	if err := w.Secrets.PutSecret(ctx, workspace.PutSecret{
-		Scope:       desired.Scope,
-		Key:         desired.Key,
-		StringValue: desired.StringValue,
-		BytesValue:  desired.BytesValue,
-	}); err != nil {
+	if _, err := w.PutSecret(ctx, req); err != nil {
 		return desired, err
 	}
 
@@ -95,6 +110,9 @@ func (h *SecretHandler) SetWhatIf(_ context.Context, desired SecretState) (Secre
 		return desired, err
 	}
 	if err := requireAtLeastOne("string_value or bytes_value", desired.StringValue, desired.BytesValue); err != nil {
+		return desired, err
+	}
+	if _, err := buildPutSecretRequest(&desired); err != nil {
 		return desired, err
 	}
 
@@ -118,17 +136,18 @@ func (h *SecretHandler) Delete(ctx context.Context, in SecretState) error {
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return err
 	}
 
 	logDebugf(MsgDelete, "Secret", "key="+in.Key+" scope="+in.Scope)
-	return w.Secrets.DeleteSecret(ctx, workspace.DeleteSecret{Scope: in.Scope, Key: in.Key})
+	_, err = w.DeleteSecret(ctx, secrets.DeleteSecretRequest{Scope: new(in.Scope), Key: new(in.Key)})
+	return err
 }
 
 func (h *SecretHandler) Export(ctx context.Context, _ SecretState) ([]SecretState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return nil, err
 	}
@@ -136,20 +155,18 @@ func (h *SecretHandler) Export(ctx context.Context, _ SecretState) ([]SecretStat
 	logDebugf(MsgListAll, "Secret")
 	var allSecrets []SecretState
 
-	scopes := w.Secrets.ListScopes(ctx)
-	for {
-		scope, err := scopes.Next(ctx)
+	scopes, err := w.ListScopes(ctx, secrets.ListScopesRequest{})
+	if err != nil {
+		return nil, err
+	}
+	for i := range scopes.Scopes {
+		scopeName := deref(scopes.Scopes[i].Name)
+		resp, err := w.ListSecrets(ctx, secrets.ListSecretsRequest{Scope: new(scopeName)})
 		if err != nil {
-			break
+			continue
 		}
-
-		secrets := w.Secrets.ListSecrets(ctx, workspace.ListSecretsRequest{Scope: scope.Name})
-		for {
-			secret, err := secrets.Next(ctx)
-			if err != nil {
-				break
-			}
-			state := SecretState{Scope: scope.Name, Key: secret.Key}
+		for j := range resp.Secrets {
+			state := SecretState{Scope: scopeName, Key: deref(resp.Secrets[j].Key)}
 			state.SetExist(true)
 			allSecrets = append(allSecrets, state)
 		}
@@ -182,27 +199,28 @@ func secretScopeConfig() dsc.ResourceConfig {
 // SecretScopeHandler handles SecretScope resource operations.
 type SecretScopeHandler struct{}
 
+func secretScopeToState(scope *secrets.SecretScope) SecretScopeState {
+	state := SecretScopeState{Scope: deref(scope.Name), BackendType: string(scope.BackendType)}
+	state.SetExist(true)
+	return state
+}
+
 func (h *SecretScopeHandler) Get(ctx context.Context, in SecretScopeState) (SecretScopeState, error) {
 	if err := requireFields(field{"scope", in.Scope}); err != nil {
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "SecretScope", "scope="+in.Scope)
-	scopes := w.Secrets.ListScopes(ctx)
-	for {
-		scope, err := scopes.Next(ctx)
-		if err != nil {
-			break
-		}
-		if scope.Name == in.Scope {
-			state := SecretScopeState{Scope: scope.Name, BackendType: scope.BackendType.String()}
-			state.SetExist(true)
-			return state, nil
+	if resp, err := w.ListScopes(ctx, secrets.ListScopesRequest{}); err == nil {
+		for i := range resp.Scopes {
+			if deref(resp.Scopes[i].Name) == in.Scope {
+				return secretScopeToState(&resp.Scopes[i]), nil
+			}
 		}
 	}
 	logInfof(MsgNotFound, "SecretScope", "scope="+in.Scope)
@@ -220,12 +238,12 @@ func (h *SecretScopeHandler) Set(ctx context.Context, desired SecretScopeState) 
 	}
 
 	if !current.ShouldExist() {
-		w, err := workspaceClient()
+		w, err := workspaceClient(ctx, secrets.NewClient)
 		if err != nil {
 			return desired, err
 		}
 		logInfof(MsgCreate, "SecretScope", "scope="+desired.Scope)
-		if err := w.Secrets.CreateScope(ctx, workspace.CreateScope{Scope: desired.Scope}); err != nil {
+		if _, err := w.CreateScope(ctx, secrets.CreateScopeRequest{Scope: new(desired.Scope)}); err != nil {
 			return desired, err
 		}
 	} else {
@@ -252,7 +270,7 @@ func (h *SecretScopeHandler) SetWhatIf(ctx context.Context, desired SecretScopeS
 
 	logInfof(MsgWhatIfCreate, "SecretScope", "scope="+desired.Scope)
 	// CreateScope without a backend always produces a DATABRICKS-backed scope.
-	projected := SecretScopeState{Scope: desired.Scope, BackendType: "DATABRICKS"}
+	projected := SecretScopeState{Scope: desired.Scope, BackendType: string(secrets.ScopeBackendType_Databricks)}
 	projected.SetExist(true)
 	return projected, nil
 }
@@ -286,33 +304,31 @@ func (h *SecretScopeHandler) Delete(ctx context.Context, in SecretScopeState) er
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return err
 	}
 
 	logDebugf(MsgDelete, "SecretScope", "scope="+in.Scope)
-	return w.Secrets.DeleteScope(ctx, workspace.DeleteScope{Scope: in.Scope})
+	_, err = w.DeleteScope(ctx, secrets.DeleteScopeRequest{Scope: new(in.Scope)})
+	return err
 }
 
 func (h *SecretScopeHandler) Export(ctx context.Context, _ SecretScopeState) ([]SecretScopeState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "SecretScope")
-	var allScopes []SecretScopeState
+	resp, err := w.ListScopes(ctx, secrets.ListScopesRequest{})
+	if err != nil {
+		return nil, err
+	}
 
-	scopes := w.Secrets.ListScopes(ctx)
-	for {
-		scope, err := scopes.Next(ctx)
-		if err != nil {
-			break
-		}
-		state := SecretScopeState{Scope: scope.Name, BackendType: scope.BackendType.String()}
-		state.SetExist(true)
-		allScopes = append(allScopes, state)
+	var allScopes []SecretScopeState
+	for i := range resp.Scopes {
+		allScopes = append(allScopes, secretScopeToState(&resp.Scopes[i]))
 	}
 
 	return allScopes, nil
@@ -349,20 +365,20 @@ func (h *SecretAclHandler) Get(ctx context.Context, in SecretAclState) (SecretAc
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "SecretAcl", "scope="+in.Scope+" principal="+in.Principal)
-	acl, err := w.Secrets.GetAcl(ctx, workspace.GetAclRequest{Scope: in.Scope, Principal: in.Principal})
+	acl, err := w.GetAcl(ctx, secrets.GetAclRequest{Scope: new(in.Scope), Principal: new(in.Principal)})
 	if err != nil {
 		logInfof(MsgNotFound, "SecretAcl", "scope="+in.Scope+" principal="+in.Principal)
 		return dsc.NotFound(SecretAclState{Scope: in.Scope, Principal: in.Principal}, "SecretAcl",
 			"scope="+in.Scope, "principal="+in.Principal)
 	}
 
-	state := SecretAclState{Scope: in.Scope, Principal: acl.Principal, Permission: acl.Permission.String()}
+	state := SecretAclState{Scope: in.Scope, Principal: deref(acl.Principal), Permission: string(acl.Permission)}
 	state.SetExist(true)
 	return state, nil
 }
@@ -376,16 +392,16 @@ func (h *SecretAclHandler) Set(ctx context.Context, desired SecretAclState) (Sec
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return desired, err
 	}
 
 	logInfof(MsgPut, "SecretAcl", "scope="+desired.Scope+" principal="+desired.Principal+" permission="+desired.Permission)
-	if err := w.Secrets.PutAcl(ctx, workspace.PutAcl{
-		Scope:      desired.Scope,
-		Principal:  desired.Principal,
-		Permission: workspace.AclPermission(desired.Permission),
+	if _, err := w.PutAcl(ctx, secrets.PutAclRequest{
+		Scope:      new(desired.Scope),
+		Principal:  new(desired.Principal),
+		Permission: secrets.AclPermission(desired.Permission),
 	}); err != nil {
 		return desired, err
 	}
@@ -438,17 +454,18 @@ func (h *SecretAclHandler) Delete(ctx context.Context, in SecretAclState) error 
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return err
 	}
 
 	logDebugf(MsgDelete, "SecretAcl", "scope="+in.Scope+" principal="+in.Principal)
-	return w.Secrets.DeleteAcl(ctx, workspace.DeleteAcl{Scope: in.Scope, Principal: in.Principal})
+	_, err = w.DeleteAcl(ctx, secrets.DeleteAclRequest{Scope: new(in.Scope), Principal: new(in.Principal)})
+	return err
 }
 
 func (h *SecretAclHandler) Export(ctx context.Context, _ SecretAclState) ([]SecretAclState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, secrets.NewClient)
 	if err != nil {
 		return nil, err
 	}
@@ -456,20 +473,19 @@ func (h *SecretAclHandler) Export(ctx context.Context, _ SecretAclState) ([]Secr
 	logDebugf(MsgListAll, "SecretAcl")
 	var allAcls []SecretAclState
 
-	scopes := w.Secrets.ListScopes(ctx)
-	for {
-		scope, err := scopes.Next(ctx)
+	scopes, err := w.ListScopes(ctx, secrets.ListScopesRequest{})
+	if err != nil {
+		return nil, err
+	}
+	for i := range scopes.Scopes {
+		scopeName := deref(scopes.Scopes[i].Name)
+		resp, err := w.ListAcls(ctx, secrets.ListAclsRequest{Scope: new(scopeName)})
 		if err != nil {
-			break
+			continue
 		}
-
-		acls := w.Secrets.ListAcls(ctx, workspace.ListAclsRequest{Scope: scope.Name})
-		for {
-			acl, err := acls.Next(ctx)
-			if err != nil {
-				break
-			}
-			state := SecretAclState{Scope: scope.Name, Principal: acl.Principal, Permission: acl.Permission.String()}
+		for j := range resp.Items {
+			acl := &resp.Items[j]
+			state := SecretAclState{Scope: scopeName, Principal: deref(acl.Principal), Permission: string(acl.Permission)}
 			state.SetExist(true)
 			allAcls = append(allAcls, state)
 		}

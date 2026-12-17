@@ -5,7 +5,9 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/catalog"
+	"github.com/databricks/sdk-go/uc/catalogs/v1"
+	"github.com/databricks/sdk-go/uc/schemas/v1"
+	"github.com/databricks/sdk-go/uc/volumes/v1"
 )
 
 // VolumeState represents the full state of a Unity Catalog volume.
@@ -45,18 +47,18 @@ func volumeConfig() dsc.ResourceConfig {
 // VolumeHandler handles Volume resource operations.
 type VolumeHandler struct{}
 
-func volumeInfoToState(v *catalog.VolumeInfo) VolumeState {
+func volumeInfoToState(v *volumes.VolumeInfo) VolumeState {
 	state := VolumeState{
-		Name:            v.Name,
-		CatalogName:     v.CatalogName,
-		SchemaName:      v.SchemaName,
-		FullName:        v.FullName,
+		Name:            deref(v.Name),
+		CatalogName:     deref(v.CatalogName),
+		SchemaName:      deref(v.SchemaName),
+		FullName:        deref(v.FullName),
 		VolumeType:      string(v.VolumeType),
-		StorageLocation: v.StorageLocation,
-		Comment:         v.Comment,
-		Owner:           v.Owner,
-		VolumeID:        v.VolumeId,
-		MetastoreID:     v.MetastoreId,
+		StorageLocation: deref(v.StorageLocation),
+		Comment:         deref(v.Comment),
+		Owner:           deref(v.Owner),
+		VolumeID:        deref(v.VolumeId),
+		MetastoreID:     deref(v.MetastoreId),
 	}
 	state.SetExist(true)
 	return state
@@ -71,14 +73,14 @@ func (h *VolumeHandler) Get(ctx context.Context, in VolumeState) (VolumeState, e
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, volumes.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	fullName := volumeFullName(in.CatalogName, in.SchemaName, in.Name)
 	logDebugf(MsgLookup, "Volume", "full_name="+fullName)
-	v, err := w.Volumes.ReadByName(ctx, fullName)
+	v, err := w.GetVolume(ctx, volumes.GetVolumeRequest{FullNameArg: new(fullName)})
 	if err != nil {
 		logInfof(MsgNotFound, "Volume", "full_name="+fullName)
 		return dsc.NotFound(VolumeState{
@@ -105,7 +107,7 @@ func (h *VolumeHandler) Set(ctx context.Context, desired VolumeState) (VolumeSta
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, volumes.NewClient)
 	if err != nil {
 		return desired, err
 	}
@@ -115,10 +117,10 @@ func (h *VolumeHandler) Set(ctx context.Context, desired VolumeState) (VolumeSta
 		// Only comment and owner are updatable; volume_type and
 		// storage_location are create-only and drift is not corrected.
 		logInfof(MsgUpdate, "Volume", "full_name="+fullName)
-		updated, err := w.Volumes.Update(ctx, catalog.UpdateVolumeRequestContent{
-			Name:    fullName,
-			Comment: desired.Comment,
-			Owner:   desired.Owner,
+		updated, err := w.UpdateVolume(ctx, volumes.UpdateVolumeRequest{
+			FullNameArg: new(fullName),
+			Comment:     optional(desired.Comment),
+			Owner:       optional(desired.Owner),
 		})
 		if err != nil {
 			return desired, fmt.Errorf("failed to update volume: %w", err)
@@ -131,22 +133,22 @@ func (h *VolumeHandler) Set(ctx context.Context, desired VolumeState) (VolumeSta
 	}
 
 	logInfof(MsgCreate, "Volume", "full_name="+fullName)
-	if _, err := w.Volumes.Create(ctx, catalog.CreateVolumeRequestContent{
-		CatalogName:     desired.CatalogName,
-		SchemaName:      desired.SchemaName,
-		Name:            desired.Name,
-		VolumeType:      catalog.VolumeType(desired.VolumeType),
-		StorageLocation: desired.StorageLocation,
-		Comment:         desired.Comment,
+	if _, err := w.CreateVolume(ctx, volumes.CreateVolumeRequest{
+		CatalogName:     new(desired.CatalogName),
+		SchemaName:      new(desired.SchemaName),
+		Name:            new(desired.Name),
+		VolumeType:      volumes.VolumeType(desired.VolumeType),
+		StorageLocation: optional(desired.StorageLocation),
+		Comment:         optional(desired.Comment),
 	}); err != nil {
 		return desired, fmt.Errorf("failed to create volume: %w", err)
 	}
 
 	// Owner is not part of the create API; apply with a follow-up update.
 	if desired.Owner != "" {
-		if _, err := w.Volumes.Update(ctx, catalog.UpdateVolumeRequestContent{
-			Name:  fullName,
-			Owner: desired.Owner,
+		if _, err := w.UpdateVolume(ctx, volumes.UpdateVolumeRequest{
+			FullNameArg: new(fullName),
+			Owner:       new(desired.Owner),
 		}); err != nil {
 			return desired, fmt.Errorf("failed to apply post-create volume settings: %w", err)
 		}
@@ -174,9 +176,8 @@ func projectVolumeCreate(desired *VolumeState) VolumeState {
 	return projected
 }
 
-// projectVolumeUpdate mirrors catalog.UpdateVolumeRequestContent: only
-// comment and owner are sent (omit-empty), everything else carries over from
-// the current state.
+// projectVolumeUpdate mirrors the update request: only comment and owner are
+// sent (omit-empty), everything else carries over from the current state.
 func projectVolumeUpdate(desired, current *VolumeState) VolumeState {
 	projected := *current
 	if desired.Comment != "" {
@@ -234,48 +235,58 @@ func (h *VolumeHandler) Delete(ctx context.Context, in VolumeState) error {
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, volumes.NewClient)
 	if err != nil {
 		return err
 	}
 
 	fullName := volumeFullName(in.CatalogName, in.SchemaName, in.Name)
 	logDebugf(MsgDelete, "Volume", "full_name="+fullName)
-	return w.Volumes.DeleteByName(ctx, fullName)
+	_, err = w.DeleteVolume(ctx, volumes.DeleteVolumeRequest{FullNameArg: new(fullName)})
+	return err
 }
 
 // Export walks catalog -> schema -> volume, which issues one list call per
 // schema; on large metastores this is expensive.
 func (h *VolumeHandler) Export(ctx context.Context, _ VolumeState) ([]VolumeState, error) {
-	w, err := workspaceClient()
+	c, err := workspaceClient(ctx, catalogs.NewClient)
+	if err != nil {
+		return nil, err
+	}
+	s, err := workspaceClient(ctx, schemas.NewClient)
+	if err != nil {
+		return nil, err
+	}
+	w, err := workspaceClient(ctx, volumes.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "Volume")
-	catalogs, err := w.Catalogs.ListAll(ctx, catalog.ListCatalogsRequest{})
+	allCatalogs, err := collectAll(c.ListCatalogsIter(ctx, catalogs.ListCatalogsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list catalogs: %w", err)
 	}
 
 	var all []VolumeState
-	for i := range catalogs {
-		schemas, err := w.Schemas.ListAll(ctx, catalog.ListSchemasRequest{CatalogName: catalogs[i].Name})
+	for _, cat := range allCatalogs {
+		catalogName := deref(cat.Name)
+		schemaList, err := collectAll(s.ListSchemasIter(ctx, schemas.ListSchemasRequest{CatalogName: new(catalogName)}))
 		if err != nil {
-			logInfof(MsgSkipping, "Volume", "catalog="+catalogs[i].Name, err)
+			logInfof(MsgSkipping, "Volume", "catalog="+catalogName, err)
 			continue
 		}
-		for j := range schemas {
-			volumes, err := w.Volumes.ListAll(ctx, catalog.ListVolumesRequest{
-				CatalogName: schemas[j].CatalogName,
-				SchemaName:  schemas[j].Name,
-			})
+		for _, sch := range schemaList {
+			volumeList, err := collectAll(w.ListVolumesIter(ctx, volumes.ListVolumesRequest{
+				CatalogName: sch.CatalogName,
+				SchemaName:  sch.Name,
+			}))
 			if err != nil {
-				logInfof(MsgSkipping, "Volume", "schema="+schemas[j].FullName, err)
+				logInfof(MsgSkipping, "Volume", "schema="+deref(sch.FullName), err)
 				continue
 			}
-			for k := range volumes {
-				all = append(all, volumeInfoToState(&volumes[k]))
+			for _, v := range volumeList {
+				all = append(all, volumeInfoToState(v))
 			}
 		}
 	}

@@ -1,10 +1,9 @@
 package resources
 
 import (
-	"slices"
 	"testing"
 
-	"github.com/databricks/databricks-sdk-go/service/compute"
+	"github.com/databricks/sdk-go/clusters/v2"
 )
 
 func TestBuildCreateRequestFixedSize(t *testing.T) {
@@ -21,22 +20,23 @@ func TestBuildCreateRequestFixedSize(t *testing.T) {
 
 	req := buildCreateRequest(input)
 
-	if req.ClusterName != "test" || req.SparkVersion != "15.4.x-scala2.12" {
+	if deref(req.ClusterName) != "test" || deref(req.SparkVersion) != "15.4.x-scala2.12" {
 		t.Errorf("identity fields not mapped: %+v", req)
 	}
-	if req.NumWorkers != 2 {
-		t.Errorf("NumWorkers = %d, want 2", req.NumWorkers)
+	size, ok := req.Size.(*clusters.CreateClusterRequest_Size_NumWorkers)
+	if !ok {
+		t.Fatalf("Size = %T, want fixed num_workers", req.Size)
 	}
-	if req.Autoscale != nil {
-		t.Errorf("Autoscale should be nil for fixed-size cluster")
+	if size.NumWorkers != 2 {
+		t.Errorf("NumWorkers = %d, want 2", size.NumWorkers)
 	}
-	if !slices.Contains(req.ForceSendFields, "NumWorkers") {
-		t.Errorf("ForceSendFields = %v, want to contain NumWorkers", req.ForceSendFields)
+	if deref(req.AutoterminationMinutes) != 30 {
+		t.Errorf("AutoterminationMinutes = %v, want 30", req.AutoterminationMinutes)
 	}
-	if req.DataSecurityMode != compute.DataSecurityMode("SINGLE_USER") {
+	if req.DataSecurityMode != clusters.DataSecurityMode("SINGLE_USER") {
 		t.Errorf("DataSecurityMode = %q", req.DataSecurityMode)
 	}
-	if req.RuntimeEngine != compute.RuntimeEngine("PHOTON") {
+	if req.RuntimeEngine != clusters.RuntimeEngine("PHOTON") {
 		t.Errorf("RuntimeEngine = %q", req.RuntimeEngine)
 	}
 	if req.SparkConf["spark.speculation"] != "true" {
@@ -54,14 +54,25 @@ func TestBuildCreateRequestAutoscale(t *testing.T) {
 
 	req := buildCreateRequest(input)
 
-	if req.Autoscale == nil {
-		t.Fatalf("Autoscale is nil, want min=1 max=4")
+	size, ok := req.Size.(*clusters.CreateClusterRequest_Size_Autoscale)
+	if !ok {
+		t.Fatalf("Size = %T, want autoscale", req.Size)
 	}
-	if req.Autoscale.MinWorkers != 1 || req.Autoscale.MaxWorkers != 4 {
-		t.Errorf("Autoscale = %+v, want min=1 max=4", req.Autoscale)
+	if deref(size.Autoscale.MinWorkers) != 1 || deref(size.Autoscale.MaxWorkers) != 4 {
+		t.Errorf("Autoscale = %+v, want min=1 max=4", size.Autoscale)
 	}
-	if slices.Contains(req.ForceSendFields, "NumWorkers") {
-		t.Errorf("NumWorkers must not be force-sent when autoscaling")
+}
+
+func TestBuildCreateRequestSingleNodeSendsZeroWorkers(t *testing.T) {
+	req := buildCreateRequest(&ClusterState{ClusterName: "test", SparkVersion: "15.4.x-scala2.12"})
+
+	// num_workers=0 (single node) must be sent explicitly, not omitted.
+	size, ok := req.Size.(*clusters.CreateClusterRequest_Size_NumWorkers)
+	if !ok {
+		t.Fatalf("Size = %T, want fixed num_workers", req.Size)
+	}
+	if size.NumWorkers != 0 {
+		t.Errorf("NumWorkers = %d, want 0", size.NumWorkers)
 	}
 }
 
@@ -77,16 +88,16 @@ func TestBuildCreateRequestNextGenCompute(t *testing.T) {
 
 	req := buildCreateRequest(input)
 
-	if req.Kind != compute.Kind("CLASSIC_PREVIEW") {
+	if req.Kind != clusters.ComputeKind("CLASSIC_PREVIEW") {
 		t.Errorf("Kind = %q, want CLASSIC_PREVIEW", req.Kind)
 	}
-	if !req.IsSingleNode {
+	if !deref(req.IsSingleNode) {
 		t.Error("IsSingleNode not mapped")
 	}
 	if req.AzureAttributes == nil {
 		t.Fatal("AzureAttributes is nil, want availability set")
 	}
-	if req.AzureAttributes.Availability != compute.AzureAvailability("SPOT_WITH_FALLBACK_AZURE") {
+	if req.AzureAttributes.Availability != clusters.AzureAvailability("SPOT_WITH_FALLBACK_AZURE") {
 		t.Errorf("Availability = %q, want SPOT_WITH_FALLBACK_AZURE", req.AzureAttributes.Availability)
 	}
 }
@@ -100,6 +111,10 @@ func TestBuildCreateRequestOmitsUnsetNextGenCompute(t *testing.T) {
 	if req.AzureAttributes != nil {
 		t.Errorf("AzureAttributes = %+v, want nil when azure_availability unset", req.AzureAttributes)
 	}
+	// Unset booleans stay nil so the SDK omits them from the request body.
+	if req.IsSingleNode != nil || req.EnableElasticDisk != nil {
+		t.Errorf("unset booleans must be omitted: is_single_node=%v enable_elastic_disk=%v", req.IsSingleNode, req.EnableElasticDisk)
+	}
 }
 
 func TestBuildEditRequestUsesEffectiveValues(t *testing.T) {
@@ -112,40 +127,44 @@ func TestBuildEditRequestUsesEffectiveValues(t *testing.T) {
 
 	req := buildEditRequest("cluster-1", input, "existing-name", "14.3.x-scala2.12")
 
-	if req.Kind != compute.Kind("CLASSIC_PREVIEW") {
+	if req.Kind != clusters.ComputeKind("CLASSIC_PREVIEW") {
 		t.Errorf("Kind = %q, want CLASSIC_PREVIEW", req.Kind)
 	}
-	if req.AzureAttributes == nil || req.AzureAttributes.Availability != compute.AzureAvailability("ON_DEMAND_AZURE") {
+	if req.AzureAttributes == nil || req.AzureAttributes.Availability != clusters.AzureAvailability("ON_DEMAND_AZURE") {
 		t.Errorf("AzureAttributes = %+v, want ON_DEMAND_AZURE availability", req.AzureAttributes)
 	}
 
-	if req.ClusterId != "cluster-1" {
-		t.Errorf("ClusterId = %q, want cluster-1", req.ClusterId)
+	if deref(req.ClusterId) != "cluster-1" {
+		t.Errorf("ClusterId = %v, want cluster-1", req.ClusterId)
 	}
-	if req.ClusterName != "existing-name" {
-		t.Errorf("ClusterName = %q, want existing-name (fallback)", req.ClusterName)
+	if deref(req.ClusterName) != "existing-name" {
+		t.Errorf("ClusterName = %v, want existing-name (fallback)", req.ClusterName)
 	}
-	if req.SparkVersion != "14.3.x-scala2.12" {
-		t.Errorf("SparkVersion = %q, want fallback value", req.SparkVersion)
+	if deref(req.SparkVersion) != "14.3.x-scala2.12" {
+		t.Errorf("SparkVersion = %v, want fallback value", req.SparkVersion)
 	}
-	if req.NumWorkers != 3 {
-		t.Errorf("NumWorkers = %d, want 3", req.NumWorkers)
+	size, ok := req.Size.(*clusters.EditClusterRequest_Size_NumWorkers)
+	if !ok {
+		t.Fatalf("Size = %T, want fixed num_workers", req.Size)
 	}
-	if !slices.Contains(req.ForceSendFields, "NumWorkers") {
-		t.Errorf("ForceSendFields = %v, want to contain NumWorkers", req.ForceSendFields)
+	if size.NumWorkers != 3 {
+		t.Errorf("NumWorkers = %d, want 3", size.NumWorkers)
 	}
 }
 
 func TestClusterToState(t *testing.T) {
-	details := &compute.ClusterDetails{
-		ClusterId:       "abc",
-		ClusterName:     "test",
-		SparkVersion:    "15.4.x-scala2.12",
-		State:           compute.StateRunning,
-		Autoscale:       &compute.AutoScale{MinWorkers: 2, MaxWorkers: 8},
-		Kind:            compute.Kind("CLASSIC_PREVIEW"),
-		IsSingleNode:    true,
-		AzureAttributes: &compute.AzureAttributes{Availability: compute.AzureAvailability("SPOT_WITH_FALLBACK_AZURE")},
+	details := &clusters.ClusterInfo{
+		ClusterId:    new("abc"),
+		ClusterName:  new("test"),
+		SparkVersion: new("15.4.x-scala2.12"),
+		State:        clusters.ClusterState_ClusterState_Running,
+		Size: &clusters.ClusterInfo_Size_Autoscale{Autoscale: clusters.AutoScale{
+			MinWorkers: new(2),
+			MaxWorkers: new(8),
+		}},
+		Kind:            clusters.ComputeKind("CLASSIC_PREVIEW"),
+		IsSingleNode:    new(true),
+		AzureAttributes: &clusters.AzureAttributes{Availability: clusters.AzureAvailability("SPOT_WITH_FALLBACK_AZURE")},
 	}
 
 	state := clusterToState(details)
@@ -168,5 +187,19 @@ func TestClusterToState(t *testing.T) {
 	}
 	if state.Exist == nil || !*state.Exist {
 		t.Errorf("_exist must be explicitly true on found instances")
+	}
+}
+
+func TestClusterToStateFixedSize(t *testing.T) {
+	state := clusterToState(&clusters.ClusterInfo{
+		ClusterId: new("abc"),
+		Size:      &clusters.ClusterInfo_Size_NumWorkers{NumWorkers: 3},
+	})
+
+	if state.NumWorkers != 3 {
+		t.Errorf("NumWorkers = %d, want 3", state.NumWorkers)
+	}
+	if state.AutoscaleMinWorkers != 0 || state.AutoscaleMaxWorkers != 0 {
+		t.Errorf("autoscale must stay zero for fixed-size clusters: %+v", state)
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/iam"
+	"github.com/databricks/sdk-go/scim/v1"
 )
 
 // AccountUserState represents the full state of a Databricks account-level user.
@@ -19,13 +19,13 @@ type AccountUserState struct {
 	Active      bool               `json:"active" dsc:"optional" description:"If this user is active."`
 }
 
-func (u *AccountUserState) toCreateRequest() iam.CreateAccountUserRequest {
-	return iam.CreateAccountUserRequest{
-		UserName:    u.UserName,
-		DisplayName: u.DisplayName,
-		Active:      u.Active,
-		Emails:      toIamComplexValues(u.Emails),
-		Roles:       toIamComplexValues(u.Roles),
+func (u *AccountUserState) toCreateRequest() scim.CreateAccountUserRequest {
+	return scim.CreateAccountUserRequest{
+		UserName:    optional(u.UserName),
+		DisplayName: optional(u.DisplayName),
+		Active:      optional(u.Active),
+		Emails:      toScimAccountComplexValues(u.Emails),
+		Roles:       toScimAccountComplexValues(u.Roles),
 	}
 }
 
@@ -51,14 +51,14 @@ func (h *AccountUserHandler) Get(ctx context.Context, in AccountUserState) (Acco
 		return in, err
 	}
 
-	a, err := accountClient()
+	a, err := accountClient(ctx, scim.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	if in.ID != "" {
 		logDebugf(MsgLookup, "AccountUser", "id="+in.ID)
-		user, err := a.UsersV2.Get(ctx, iam.GetAccountUserRequest{Id: in.ID})
+		user, err := a.GetAccountUser(ctx, scim.GetAccountUserRequest{Id: new(in.ID)})
 		if err != nil {
 			logInfof(MsgNotFound, "AccountUser", "id="+in.ID)
 			return dsc.NotFound(AccountUserState{ID: in.ID, UserName: in.UserName}, "AccountUser", "id="+in.ID)
@@ -67,16 +67,14 @@ func (h *AccountUserHandler) Get(ctx context.Context, in AccountUserState) (Acco
 	}
 
 	logDebugf(MsgLookup, "AccountUser", "user_name="+in.UserName)
-	users := a.UsersV2.List(ctx, iam.ListAccountUsersRequest{
-		Filter: "userName eq \"" + in.UserName + "\"",
-	})
-
-	user, err := users.Next(ctx)
-	if err != nil {
+	user, err := firstOf(a.ListAccountUsersIter(ctx, scim.ListAccountUsersRequest{
+		Filter: scimFilterEq("userName", in.UserName),
+	}))
+	if err != nil || user == nil {
 		logInfof(MsgNotFound, "AccountUser", "user_name="+in.UserName)
 		return dsc.NotFound(AccountUserState{UserName: in.UserName}, "AccountUser", "user_name="+in.UserName)
 	}
-	return accountUserToState(&user), nil
+	return accountUserToState(user), nil
 }
 
 func (h *AccountUserHandler) Set(ctx context.Context, desired AccountUserState) (AccountUserState, error) {
@@ -89,7 +87,7 @@ func (h *AccountUserHandler) Set(ctx context.Context, desired AccountUserState) 
 		return desired, err
 	}
 
-	a, err := accountClient()
+	a, err := accountClient(ctx, scim.NewClient)
 	if err != nil {
 		return desired, err
 	}
@@ -97,22 +95,21 @@ func (h *AccountUserHandler) Set(ctx context.Context, desired AccountUserState) 
 	if current.ShouldExist() {
 		logInfof(MsgUpdate, "AccountUser", "id="+current.ID)
 		// User already exists — GET the full user, overlay desired fields, then PUT back.
-		fullUser, err := a.UsersV2.Get(ctx, iam.GetAccountUserRequest{Id: current.ID})
+		fullUser, err := a.GetAccountUser(ctx, scim.GetAccountUserRequest{Id: new(current.ID)})
 		if err != nil {
 			return desired, fmt.Errorf("failed to get account user for update: %w", err)
 		}
 		if desired.DisplayName != "" {
-			fullUser.DisplayName = desired.DisplayName
+			fullUser.DisplayName = new(desired.DisplayName)
 		}
-		fullUser.Active = desired.Active
+		fullUser.Active = new(desired.Active)
 		if len(desired.Emails) > 0 {
-			fullUser.Emails = toIamComplexValues(desired.Emails)
+			fullUser.Emails = toScimAccountComplexValues(desired.Emails)
 		}
 		if len(desired.Roles) > 0 {
-			fullUser.Roles = toIamComplexValues(desired.Roles)
+			fullUser.Roles = toScimAccountComplexValues(desired.Roles)
 		}
-		updateReq := accountUserToUpdateRequest(fullUser)
-		if err := a.UsersV2.Update(ctx, updateReq); err != nil {
+		if err := a.UpdateAccountUser(ctx, accountUserToUpdateRequest(fullUser)); err != nil {
 			return desired, fmt.Errorf("failed to update account user: %w", err)
 		}
 		desired.ID = current.ID
@@ -122,7 +119,7 @@ func (h *AccountUserHandler) Set(ctx context.Context, desired AccountUserState) 
 		if err := requireFields(field{"user_name", desired.UserName}); err != nil {
 			return desired, err
 		}
-		if _, err := a.UsersV2.Create(ctx, desired.toCreateRequest()); err != nil {
+		if _, err := a.CreateAccountUser(ctx, desired.toCreateRequest()); err != nil {
 			return desired, err
 		}
 	}
@@ -132,7 +129,7 @@ func (h *AccountUserHandler) Set(ctx context.Context, desired AccountUserState) 
 
 // projectAccountUserUpdate mirrors Set's SCIM overlay: non-empty desired
 // strings and non-empty slices win, active is always taken from desired (Set
-// force-sends it), and the id carries over from the current state.
+// always sends it), and the id carries over from the current state.
 func projectAccountUserUpdate(desired, current *AccountUserState) AccountUserState {
 	projected := *current
 	if desired.DisplayName != "" {
@@ -197,74 +194,73 @@ func (h *AccountUserHandler) Delete(ctx context.Context, in AccountUserState) er
 		return err
 	}
 
-	a, err := accountClient()
+	a, err := accountClient(ctx, scim.NewClient)
 	if err != nil {
 		return err
 	}
 
 	if in.ID != "" {
 		logDebugf(MsgDelete, "AccountUser", "id="+in.ID)
-		return a.UsersV2.Delete(ctx, iam.DeleteAccountUserRequest{Id: in.ID})
+		return a.DeleteAccountUser(ctx, scim.DeleteAccountUserRequest{Id: new(in.ID)})
 	}
 
 	logDebugf(MsgDelete, "AccountUser", "user_name="+in.UserName)
-	users := a.UsersV2.List(ctx, iam.ListAccountUsersRequest{
-		Filter: "userName eq \"" + in.UserName + "\"",
-	})
-
-	user, err := users.Next(ctx)
-	if err != nil {
+	user, err := firstOf(a.ListAccountUsersIter(ctx, scim.ListAccountUsersRequest{
+		Filter: scimFilterEq("userName", in.UserName),
+	}))
+	if err != nil || user == nil {
 		// Already absent — deleting a missing instance succeeds.
 		logInfof(MsgNotFound, "AccountUser", "user_name="+in.UserName)
 		return nil
 	}
-	return a.UsersV2.Delete(ctx, iam.DeleteAccountUserRequest{Id: user.Id})
+	return a.DeleteAccountUser(ctx, scim.DeleteAccountUserRequest{Id: user.Id})
 }
 
 func (h *AccountUserHandler) Export(ctx context.Context, _ AccountUserState) ([]AccountUserState, error) {
-	a, err := accountClient()
+	a, err := accountClient(ctx, scim.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "AccountUser")
-	users, err := a.UsersV2.ListAll(ctx, iam.ListAccountUsersRequest{})
+	users, err := collectAll(a.ListAccountUsersIter(ctx, scim.ListAccountUsersRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list account users: %w", err)
 	}
 
 	var allUsers []AccountUserState
-	for i := range users {
-		allUsers = append(allUsers, accountUserToState(&users[i]))
+	for _, user := range users {
+		allUsers = append(allUsers, accountUserToState(user))
 	}
 
 	return allUsers, nil
 }
 
-func accountUserToState(user *iam.AccountUser) AccountUserState {
+func accountUserToState(user *scim.AccountUser) AccountUserState {
 	state := AccountUserState{
-		ID:          user.Id,
-		UserName:    user.UserName,
-		DisplayName: user.DisplayName,
-		Active:      user.Active,
-		Emails:      fromIamComplexValues(user.Emails),
-		Roles:       fromIamComplexValues(user.Roles),
+		ID:          deref(user.Id),
+		UserName:    deref(user.UserName),
+		DisplayName: deref(user.DisplayName),
+		Active:      deref(user.Active),
+		Emails:      fromScimAccountComplexValues(user.Emails),
+		Roles:       fromScimAccountComplexValues(user.Roles),
 	}
 	state.SetExist(true)
 	return state
 }
 
-// accountUserToUpdateRequest converts a full iam.AccountUser (from Get) to an UpdateAccountUserRequest for PUT.
-func accountUserToUpdateRequest(user *iam.AccountUser) iam.UpdateAccountUserRequest {
-	return iam.UpdateAccountUserRequest{
-		Id:              user.Id,
-		Active:          user.Active,
-		DisplayName:     user.DisplayName,
-		Emails:          user.Emails,
-		ExternalId:      user.ExternalId,
-		Name:            user.Name,
-		Roles:           user.Roles,
-		UserName:        user.UserName,
-		ForceSendFields: []string{"Active"},
+// accountUserToUpdateRequest converts a full scim.AccountUser (from Get) to an
+// UpdateAccountUserRequest for PUT. active is always sent so a false value
+// survives the round trip.
+func accountUserToUpdateRequest(user *scim.AccountUser) scim.UpdateAccountUserRequest {
+	return scim.UpdateAccountUserRequest{
+		Id:          user.Id,
+		Active:      new(deref(user.Active)),
+		DisplayName: user.DisplayName,
+		Emails:      user.Emails,
+		ExternalId:  user.ExternalId,
+		Name:        user.Name,
+		Roles:       user.Roles,
+		UserName:    user.UserName,
 	}
 }

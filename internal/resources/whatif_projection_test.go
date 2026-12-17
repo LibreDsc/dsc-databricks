@@ -483,8 +483,10 @@ func TestProjectServiceCredentialCreate(t *testing.T) {
 
 	projected := projectServiceCredentialCreate(&desired)
 
-	if projected.Purpose != "SERVICE" {
-		t.Errorf("Purpose = %q, want SERVICE default", projected.Purpose)
+	// purpose is deprecated: the Credentials API neither accepts nor returns
+	// it, so Get never reports one and the projection must match.
+	if projected.Purpose != "" {
+		t.Errorf("Purpose = %q, want empty", projected.Purpose)
 	}
 	if projected.ID != "" || projected.MetastoreID != "" {
 		t.Errorf("server-computed fields must stay empty: %+v", projected)

@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/catalog"
+	uccredentials "github.com/databricks/sdk-go/uc/credentials/v1"
 )
 
 // AzureManagedIdentityState models an Azure managed identity credential block,
@@ -60,80 +60,130 @@ func storageCredentialConfig() dsc.ResourceConfig {
 // StorageCredentialHandler handles StorageCredential resource operations.
 type StorageCredentialHandler struct{}
 
-// amiStateToRequest converts the managed identity block for create requests,
-// which take AzureManagedIdentityRequest (no credential_id).
-func amiStateToRequest(s *AzureManagedIdentityState) *catalog.AzureManagedIdentityRequest {
+// amiStateToCreate converts the managed identity block for create requests.
+// credential_id is server-assigned and never sent on create.
+func amiStateToCreate(s *AzureManagedIdentityState) *uccredentials.AzureManagedIdentity {
 	if s == nil {
 		return nil
 	}
-	return &catalog.AzureManagedIdentityRequest{
-		AccessConnectorId: s.AccessConnectorID,
-		ManagedIdentityId: s.ManagedIdentityID,
+	return &uccredentials.AzureManagedIdentity{
+		AccessConnectorId: optional(s.AccessConnectorID),
+		ManagedIdentityId: optional(s.ManagedIdentityID),
 	}
 }
 
-// amiStateToResponse converts the managed identity block for update requests,
-// which take AzureManagedIdentityResponse. The read-only credential_id is
-// carried over from the current state when the desired block omits it.
-func amiStateToResponse(desired, current *AzureManagedIdentityState) *catalog.AzureManagedIdentityResponse {
+// amiStateToUpdate converts the managed identity block for update requests.
+// The read-only credential_id is carried over from the current state when the
+// desired block omits it.
+func amiStateToUpdate(desired, current *AzureManagedIdentityState) *uccredentials.AzureManagedIdentity {
 	if desired == nil {
 		return nil
 	}
-	resp := &catalog.AzureManagedIdentityResponse{
-		AccessConnectorId: desired.AccessConnectorID,
-		ManagedIdentityId: desired.ManagedIdentityID,
-		CredentialId:      desired.CredentialID,
+	ami := amiStateToCreate(desired)
+	credentialID := desired.CredentialID
+	if credentialID == "" && current != nil {
+		credentialID = current.CredentialID
 	}
-	if resp.CredentialId == "" && current != nil {
-		resp.CredentialId = current.CredentialID
-	}
-	return resp
+	ami.CredentialId = optional(credentialID)
+	return ami
 }
 
-func amiResponseToState(r *catalog.AzureManagedIdentityResponse) *AzureManagedIdentityState {
+func amiSdkToState(r *uccredentials.AzureManagedIdentity) *AzureManagedIdentityState {
 	if r == nil {
 		return nil
 	}
 	return &AzureManagedIdentityState{
-		AccessConnectorID: r.AccessConnectorId,
-		ManagedIdentityID: r.ManagedIdentityId,
-		CredentialID:      r.CredentialId,
+		AccessConnectorID: deref(r.AccessConnectorId),
+		ManagedIdentityID: deref(r.ManagedIdentityId),
+		CredentialID:      deref(r.CredentialId),
 	}
 }
 
-func aspStateToSdk(s *AzureServicePrincipalState) *catalog.AzureServicePrincipal {
+func aspStateToSdk(s *AzureServicePrincipalState) *uccredentials.AzureServicePrincipal {
 	if s == nil {
 		return nil
 	}
-	return &catalog.AzureServicePrincipal{
-		ApplicationId: s.ApplicationID,
-		DirectoryId:   s.DirectoryID,
-		ClientSecret:  s.ClientSecret,
+	return &uccredentials.AzureServicePrincipal{
+		ApplicationId: optional(s.ApplicationID),
+		DirectoryId:   optional(s.DirectoryID),
+		ClientSecret:  optional(s.ClientSecret),
 	}
 }
 
-func aspSdkToState(s *catalog.AzureServicePrincipal) *AzureServicePrincipalState {
+func aspSdkToState(s *uccredentials.AzureServicePrincipal) *AzureServicePrincipalState {
 	if s == nil {
 		return nil
 	}
 	// client_secret is write-only and never returned; leave it empty.
 	return &AzureServicePrincipalState{
-		ApplicationID: s.ApplicationId,
-		DirectoryID:   s.DirectoryId,
+		ApplicationID: deref(s.ApplicationId),
+		DirectoryID:   deref(s.DirectoryId),
 	}
 }
 
-func storageCredentialInfoToState(c *catalog.StorageCredentialInfo) StorageCredentialState {
+// buildStorageCredentialCreate maps the desired state onto a create request.
+// read_only is always sent so false is enforced; the credential block is a
+// oneof chosen from the managed identity or service principal block.
+func buildStorageCredentialCreate(desired *StorageCredentialState) uccredentials.CreateStorageCredentialRequest {
+	req := uccredentials.CreateStorageCredentialRequest{
+		Name:           new(desired.Name),
+		Comment:        optional(desired.Comment),
+		ReadOnly:       new(desired.ReadOnly),
+		SkipValidation: optional(desired.SkipValidation),
+	}
+	switch {
+	case desired.AzureManagedIdentity != nil:
+		req.Credential = &uccredentials.CreateStorageCredentialRequest_Credential_AzureManagedIdentity{
+			AzureManagedIdentity: *amiStateToCreate(desired.AzureManagedIdentity),
+		}
+	case desired.AzureServicePrincipal != nil:
+		req.Credential = &uccredentials.CreateStorageCredentialRequest_Credential_AzureServicePrincipal{
+			AzureServicePrincipal: *aspStateToSdk(desired.AzureServicePrincipal),
+		}
+	}
+	return req
+}
+
+// buildStorageCredentialUpdate maps the desired state onto an update request
+// for an existing credential; the nested credential_id carries over from
+// current when the desired managed identity block omits it.
+func buildStorageCredentialUpdate(desired, current *StorageCredentialState) uccredentials.UpdateStorageCredentialRequest {
+	req := uccredentials.UpdateStorageCredentialRequest{
+		NameArg:        new(desired.Name),
+		Comment:        optional(desired.Comment),
+		Owner:          optional(desired.Owner),
+		IsolationMode:  uccredentials.IsolationMode(desired.IsolationMode),
+		ReadOnly:       new(desired.ReadOnly),
+		SkipValidation: optional(desired.SkipValidation),
+	}
+	switch {
+	case desired.AzureManagedIdentity != nil:
+		req.Credential = &uccredentials.UpdateStorageCredentialRequest_Credential_AzureManagedIdentity{
+			AzureManagedIdentity: *amiStateToUpdate(desired.AzureManagedIdentity, current.AzureManagedIdentity),
+		}
+	case desired.AzureServicePrincipal != nil:
+		req.Credential = &uccredentials.UpdateStorageCredentialRequest_Credential_AzureServicePrincipal{
+			AzureServicePrincipal: *aspStateToSdk(desired.AzureServicePrincipal),
+		}
+	}
+	return req
+}
+
+func storageCredentialInfoToState(c *uccredentials.StorageCredentialInfo) StorageCredentialState {
 	state := StorageCredentialState{
-		Name:                  c.Name,
-		Comment:               c.Comment,
-		Owner:                 c.Owner,
-		IsolationMode:         string(c.IsolationMode),
-		ID:                    c.Id,
-		MetastoreID:           c.MetastoreId,
-		ReadOnly:              c.ReadOnly,
-		AzureManagedIdentity:  amiResponseToState(c.AzureManagedIdentity),
-		AzureServicePrincipal: aspSdkToState(c.AzureServicePrincipal),
+		Name:          deref(c.Name),
+		Comment:       deref(c.Comment),
+		Owner:         deref(c.Owner),
+		IsolationMode: string(c.IsolationMode),
+		ID:            deref(c.Id),
+		MetastoreID:   deref(c.MetastoreId),
+		ReadOnly:      deref(c.ReadOnly),
+	}
+	switch cred := c.Credential.(type) {
+	case *uccredentials.StorageCredentialInfo_Credential_AzureManagedIdentity:
+		state.AzureManagedIdentity = amiSdkToState(&cred.AzureManagedIdentity)
+	case *uccredentials.StorageCredentialInfo_Credential_AzureServicePrincipal:
+		state.AzureServicePrincipal = aspSdkToState(&cred.AzureServicePrincipal)
 	}
 	state.SetExist(true)
 	return state
@@ -144,13 +194,13 @@ func (h *StorageCredentialHandler) Get(ctx context.Context, in StorageCredential
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, uccredentials.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "StorageCredential", "name="+in.Name)
-	c, err := w.StorageCredentials.GetByName(ctx, in.Name)
+	c, err := w.GetStorageCredential(ctx, uccredentials.GetStorageCredentialRequest{NameArg: new(in.Name)})
 	if err != nil {
 		logInfof(MsgNotFound, "StorageCredential", "name="+in.Name)
 		return dsc.NotFound(StorageCredentialState{Name: in.Name}, "StorageCredential", "name="+in.Name)
@@ -169,24 +219,14 @@ func (h *StorageCredentialHandler) Set(ctx context.Context, desired StorageCrede
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, uccredentials.NewClient)
 	if err != nil {
 		return desired, err
 	}
 
 	if current.ShouldExist() {
 		logInfof(MsgUpdate, "StorageCredential", "name="+desired.Name)
-		updated, err := w.StorageCredentials.Update(ctx, catalog.UpdateStorageCredential{
-			Name:                  desired.Name,
-			Comment:               desired.Comment,
-			Owner:                 desired.Owner,
-			IsolationMode:         catalog.IsolationMode(desired.IsolationMode),
-			ReadOnly:              desired.ReadOnly,
-			SkipValidation:        desired.SkipValidation,
-			AzureManagedIdentity:  amiStateToResponse(desired.AzureManagedIdentity, current.AzureManagedIdentity),
-			AzureServicePrincipal: aspStateToSdk(desired.AzureServicePrincipal),
-			ForceSendFields:       []string{"ReadOnly"},
-		})
+		updated, err := w.UpdateStorageCredential(ctx, buildStorageCredentialUpdate(&desired, &current))
 		if err != nil {
 			return desired, fmt.Errorf("failed to update storage credential: %w", err)
 		}
@@ -198,25 +238,17 @@ func (h *StorageCredentialHandler) Set(ctx context.Context, desired StorageCrede
 	}
 
 	logInfof(MsgCreate, "StorageCredential", "name="+desired.Name)
-	if _, err := w.StorageCredentials.Create(ctx, catalog.CreateStorageCredential{
-		Name:                  desired.Name,
-		Comment:               desired.Comment,
-		ReadOnly:              desired.ReadOnly,
-		SkipValidation:        desired.SkipValidation,
-		AzureManagedIdentity:  amiStateToRequest(desired.AzureManagedIdentity),
-		AzureServicePrincipal: aspStateToSdk(desired.AzureServicePrincipal),
-		ForceSendFields:       []string{"ReadOnly"},
-	}); err != nil {
+	if _, err := w.CreateStorageCredential(ctx, buildStorageCredentialCreate(&desired)); err != nil {
 		return desired, fmt.Errorf("failed to create storage credential: %w", err)
 	}
 
 	// Owner and isolation mode are not part of the create API; apply them
 	// with a follow-up update when specified.
 	if desired.Owner != "" || desired.IsolationMode != "" {
-		if _, err := w.StorageCredentials.Update(ctx, catalog.UpdateStorageCredential{
-			Name:          desired.Name,
-			Owner:         desired.Owner,
-			IsolationMode: catalog.IsolationMode(desired.IsolationMode),
+		if _, err := w.UpdateStorageCredential(ctx, uccredentials.UpdateStorageCredentialRequest{
+			NameArg:       new(desired.Name),
+			Owner:         optional(desired.Owner),
+			IsolationMode: uccredentials.IsolationMode(desired.IsolationMode),
 		}); err != nil {
 			return desired, fmt.Errorf("failed to apply post-create storage credential settings: %w", err)
 		}
@@ -244,8 +276,8 @@ func projectStorageCredentialCreate(desired *StorageCredentialState) StorageCred
 	return projected
 }
 
-// projectStorageCredentialUpdate mirrors catalog.UpdateStorageCredential:
-// read_only is force-sent (desired always wins); other fields follow
+// projectStorageCredentialUpdate mirrors buildStorageCredentialUpdate:
+// read_only is always sent (desired always wins); other fields follow
 // omit-empty semantics. The nested credential_id carries over from current.
 func projectStorageCredentialUpdate(desired, current *StorageCredentialState) StorageCredentialState {
 	projected := *current
@@ -319,7 +351,7 @@ func (h *StorageCredentialHandler) SetWhatIf(ctx context.Context, desired Storag
 	return projectStorageCredentialCreate(&desired), nil
 }
 
-// normalizeCredentialCompareState prepares a desired credential-style state
+// normalizeStorageCredentialDesired prepares a desired credential-style state
 // for comparison against the actual state: skip_validation is a write-only
 // behavior toggle, client_secret is never returned by the API, and the
 // nested credential_id is server-computed, so all three would otherwise
@@ -377,33 +409,34 @@ func (h *StorageCredentialHandler) Delete(ctx context.Context, in StorageCredent
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, uccredentials.NewClient)
 	if err != nil {
 		return err
 	}
 
 	logDebugf(MsgDelete, "StorageCredential", "name="+in.Name)
-	return w.StorageCredentials.Delete(ctx, catalog.DeleteStorageCredentialRequest{
-		Name:  in.Name,
-		Force: true,
+	_, err = w.DeleteStorageCredential(ctx, uccredentials.DeleteStorageCredentialRequest{
+		NameArg: new(in.Name),
+		Force:   new(true),
 	})
+	return err
 }
 
 func (h *StorageCredentialHandler) Export(ctx context.Context, _ StorageCredentialState) ([]StorageCredentialState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, uccredentials.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "StorageCredential")
-	credentials, err := w.StorageCredentials.ListAll(ctx, catalog.ListStorageCredentialsRequest{})
+	list, err := collectAll(w.ListStorageCredentialsIter(ctx, uccredentials.ListStorageCredentialsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list storage credentials: %w", err)
 	}
 
 	var all []StorageCredentialState
-	for i := range credentials {
-		all = append(all, storageCredentialInfoToState(&credentials[i]))
+	for _, c := range list {
+		all = append(all, storageCredentialInfoToState(c))
 	}
 
 	return all, nil

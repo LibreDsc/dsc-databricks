@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/catalog"
+	"github.com/databricks/sdk-go/uc/connections/v1"
 )
 
 // ConnectionState represents the full state of a Unity Catalog connection
@@ -15,7 +15,7 @@ type ConnectionState struct {
 	Options        map[string]string `json:"options,omitempty" description:"Connection options as key-value pairs (e.g. host, port, bearer_token). Required when creating; updates replace the full map."`
 	Properties     map[string]string `json:"properties,omitempty" description:"A map of key-value properties attached to the connection. (create-only)"`
 	Name           string            `json:"name" description:"Name of the connection."`
-	ConnectionType string            `json:"connection_type,omitempty" description:"The type of the connection. Required when creating. (create-only)" enum:"BIGQUERY,CONFLUENCE,DATABRICKS,DYNAMICS365,GA4_RAW_DATA,GITHUB,GLUE,HIVE_METASTORE,HTTP,HUBSPOT,JDBC,META_MARKETING,MYSQL,ORACLE,OUTLOOK,POSTGRESQL,POWER_BI,REDSHIFT,SALESFORCE,SALESFORCE_DATA_CLOUD,SERVICENOW,SMARTSHEET,SNOWFLAKE,SQLDW,SQLSERVER,TERADATA,UNKNOWN_CONNECTION_TYPE,WORKDAY_RAAS,ZENDESK"`
+	ConnectionType string            `json:"connection_type,omitempty" description:"The type of the connection. Required when creating. (create-only)" enum:"AWS_SECRETS_MANAGER,AZURE_KEY_VAULT,BIGQUERY,CONFLUENCE,DATABRICKS,DBT_PLATFORM,DYNAMICS365,GA4_RAW_DATA,GITHUB,GLUE,GOOGLE_ADS,HIVE_METASTORE,HTTP,HUBSPOT,JDBC,META_MARKETING,MYSQL,NETSUITE,ORACLE,OUTLOOK,POSTGRESQL,POWER_BI,REDSHIFT,SALESFORCE,SALESFORCE_DATA_CLOUD,SERVICENOW,SMARTSHEET,SNOWFLAKE,SQLDW,SQLSERVER,TERADATA,TIKTOK_ADS,UNKNOWN_CONNECTION_TYPE,WORKDAY_RAAS,ZENDESK"`
 	Comment        string            `json:"comment,omitempty" description:"User-provided free-form text description. (create-only)"`
 	Owner          string            `json:"owner,omitempty" description:"Username of the current owner of the connection."`
 	ConnectionID   string            `json:"connection_id,omitempty" description:"Unique identifier of the connection. (read-only)"`
@@ -41,16 +41,16 @@ func connectionConfig() dsc.ResourceConfig {
 // ConnectionHandler handles Connection resource operations.
 type ConnectionHandler struct{}
 
-func connectionInfoToState(c *catalog.ConnectionInfo) ConnectionState {
+func connectionInfoToState(c *connections.ConnectionInfo) ConnectionState {
 	state := ConnectionState{
-		Name:           c.Name,
+		Name:           deref(c.Name),
 		ConnectionType: string(c.ConnectionType),
-		Comment:        c.Comment,
-		Owner:          c.Owner,
-		ConnectionID:   c.ConnectionId,
-		URL:            c.Url,
-		MetastoreID:    c.MetastoreId,
-		ReadOnly:       c.ReadOnly,
+		Comment:        deref(c.Comment),
+		Owner:          deref(c.Owner),
+		ConnectionID:   deref(c.ConnectionId),
+		URL:            deref(c.Url),
+		MetastoreID:    deref(c.MetastoreId),
+		ReadOnly:       deref(c.ReadOnly),
 	}
 	if len(c.Options) > 0 {
 		state.Options = c.Options
@@ -63,17 +63,17 @@ func connectionInfoToState(c *catalog.ConnectionInfo) ConnectionState {
 }
 
 // buildConnectionUpdate returns the update request for the desired state, or
-// nil when no update may be sent: the SDK serializes options without
-// omitempty, so an update with an empty desired map would null out the
-// connection's options on the server.
-func buildConnectionUpdate(desired *ConnectionState) *catalog.UpdateConnection {
+// nil when no update may be sent: the connections API replaces the whole
+// options map on update, so an update with an empty desired map would clear
+// the connection's options on the server.
+func buildConnectionUpdate(desired *ConnectionState) *connections.UpdateConnectionRequest {
 	if len(desired.Options) == 0 {
 		return nil
 	}
-	return &catalog.UpdateConnection{
-		Name:    desired.Name,
+	return &connections.UpdateConnectionRequest{
+		NameArg: new(desired.Name),
 		Options: desired.Options,
-		Owner:   desired.Owner,
+		Owner:   optional(desired.Owner),
 	}
 }
 
@@ -82,13 +82,13 @@ func (h *ConnectionHandler) Get(ctx context.Context, in ConnectionState) (Connec
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, connections.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	logDebugf(MsgLookup, "Connection", "name="+in.Name)
-	c, err := w.Connections.GetByName(ctx, in.Name)
+	c, err := w.GetConnection(ctx, connections.GetConnectionRequest{NameArg: new(in.Name)})
 	if err != nil {
 		logInfof(MsgNotFound, "Connection", "name="+in.Name)
 		return dsc.NotFound(ConnectionState{Name: in.Name}, "Connection", "name="+in.Name)
@@ -107,7 +107,7 @@ func (h *ConnectionHandler) Set(ctx context.Context, desired ConnectionState) (C
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, connections.NewClient)
 	if err != nil {
 		return desired, err
 	}
@@ -121,7 +121,7 @@ func (h *ConnectionHandler) Set(ctx context.Context, desired ConnectionState) (C
 			return current, nil
 		}
 		logInfof(MsgUpdate, "Connection", "name="+desired.Name)
-		updated, err := w.Connections.Update(ctx, *req)
+		updated, err := w.UpdateConnection(ctx, *req)
 		if err != nil {
 			return desired, fmt.Errorf("failed to update connection: %w", err)
 		}
@@ -136,24 +136,24 @@ func (h *ConnectionHandler) Set(ctx context.Context, desired ConnectionState) (C
 	}
 
 	logInfof(MsgCreate, "Connection", "name="+desired.Name)
-	if _, err := w.Connections.Create(ctx, catalog.CreateConnection{
-		Name:           desired.Name,
-		ConnectionType: catalog.ConnectionType(desired.ConnectionType),
+	if _, err := w.CreateConnection(ctx, connections.CreateConnectionRequest{
+		Name:           new(desired.Name),
+		ConnectionType: connections.ConnectionType(desired.ConnectionType),
 		Options:        desired.Options,
-		Comment:        desired.Comment,
+		Comment:        optional(desired.Comment),
 		Properties:     desired.Properties,
-		ReadOnly:       desired.ReadOnly,
+		ReadOnly:       optional(desired.ReadOnly),
 	}); err != nil {
 		return desired, fmt.Errorf("failed to create connection: %w", err)
 	}
 
 	// Owner is not part of the create API; apply with a follow-up update
-	// (options ride along — the SDK always serializes them).
+	// (options ride along — the update replaces the full map).
 	if desired.Owner != "" {
-		if _, err := w.Connections.Update(ctx, catalog.UpdateConnection{
-			Name:    desired.Name,
+		if _, err := w.UpdateConnection(ctx, connections.UpdateConnectionRequest{
+			NameArg: new(desired.Name),
 			Options: desired.Options,
-			Owner:   desired.Owner,
+			Owner:   new(desired.Owner),
 		}); err != nil {
 			return desired, fmt.Errorf("failed to apply post-create connection settings: %w", err)
 		}
@@ -234,30 +234,31 @@ func (h *ConnectionHandler) Delete(ctx context.Context, in ConnectionState) erro
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, connections.NewClient)
 	if err != nil {
 		return err
 	}
 
 	logDebugf(MsgDelete, "Connection", "name="+in.Name)
-	return w.Connections.DeleteByName(ctx, in.Name)
+	_, err = w.DeleteConnection(ctx, connections.DeleteConnectionRequest{NameArg: new(in.Name)})
+	return err
 }
 
 func (h *ConnectionHandler) Export(ctx context.Context, _ ConnectionState) ([]ConnectionState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, connections.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "Connection")
-	connections, err := w.Connections.ListAll(ctx, catalog.ListConnectionsRequest{})
+	list, err := collectAll(w.ListConnectionsIter(ctx, connections.ListConnectionsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list connections: %w", err)
 	}
 
 	var all []ConnectionState
-	for i := range connections {
-		all = append(all, connectionInfoToState(&connections[i]))
+	for _, c := range list {
+		all = append(all, connectionInfoToState(c))
 	}
 
 	return all, nil

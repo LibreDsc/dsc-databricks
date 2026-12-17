@@ -6,7 +6,17 @@ import (
 	"time"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/sql"
+	"github.com/databricks/sdk-go/options/lro"
+	"github.com/databricks/sdk-go/warehouses/v1"
+)
+
+const (
+	// warehouseWaitTimeout bounds the waits for warehouse start, restart,
+	// and stop.
+	warehouseWaitTimeout = 20 * time.Minute
+	// warehousePollInterval is the polling cadence when waiting on a stop
+	// that was already in progress (no generated waiter covers that case).
+	warehousePollInterval = 5 * time.Second
 )
 
 // SqlWarehouseState represents the full state of a Databricks SQL warehouse.
@@ -49,20 +59,20 @@ func sqlWarehouseConfig() dsc.ResourceConfig {
 // equality, so no Testable is implemented — the DSC synthetic test suffices.
 type SqlWarehouseHandler struct{}
 
-func warehouseResponseToState(w *sql.GetWarehouseResponse) SqlWarehouseState {
+func warehouseResponseToState(w *warehouses.GetWarehouseResponse) SqlWarehouseState {
 	s := SqlWarehouseState{
-		ID:                      w.Id,
-		Name:                    w.Name,
-		ClusterSize:             w.ClusterSize,
-		AutoStopMins:            w.AutoStopMins,
-		MinNumClusters:          w.MinNumClusters,
-		MaxNumClusters:          w.MaxNumClusters,
-		EnablePhoton:            w.EnablePhoton,
-		EnableServerlessCompute: w.EnableServerlessCompute,
+		ID:                      deref(w.Id),
+		Name:                    deref(w.Name),
+		ClusterSize:             deref(w.ClusterSize),
+		AutoStopMins:            deref(w.AutoStopMins),
+		MinNumClusters:          deref(w.MinNumClusters),
+		MaxNumClusters:          deref(w.MaxNumClusters),
+		EnablePhoton:            deref(w.EnablePhoton),
+		EnableServerlessCompute: deref(w.EnableServerlessCompute),
 		SpotInstancePolicy:      string(w.SpotInstancePolicy),
 		WarehouseType:           string(w.WarehouseType),
 		State:                   string(w.State),
-		NumClusters:             w.NumClusters,
+		NumClusters:             deref(w.NumClusters),
 	}
 	if w.Channel != nil {
 		s.Channel = string(w.Channel.Name)
@@ -71,26 +81,30 @@ func warehouseResponseToState(w *sql.GetWarehouseResponse) SqlWarehouseState {
 	return s
 }
 
-func endpointInfoToState(w *sql.EndpointInfo) SqlWarehouseState {
-	s := SqlWarehouseState{
-		ID:                      w.Id,
-		Name:                    w.Name,
-		ClusterSize:             w.ClusterSize,
-		AutoStopMins:            w.AutoStopMins,
-		MinNumClusters:          w.MinNumClusters,
-		MaxNumClusters:          w.MaxNumClusters,
-		EnablePhoton:            w.EnablePhoton,
-		EnableServerlessCompute: w.EnableServerlessCompute,
-		SpotInstancePolicy:      string(w.SpotInstancePolicy),
-		WarehouseType:           string(w.WarehouseType),
-		State:                   string(w.State),
-		NumClusters:             w.NumClusters,
+// endpointInfoToState converts a list entry, which is structurally identical
+// to the get response.
+func endpointInfoToState(w *warehouses.EndpointInfo) SqlWarehouseState {
+	resp := warehouses.GetWarehouseResponse(*w)
+	return warehouseResponseToState(&resp)
+}
+
+// findWarehouseByName returns the warehouse with the given name, nil when
+// none exists, or an error when the name is ambiguous.
+func findWarehouseByName(ctx context.Context, w *warehouses.Client, name string) (*warehouses.EndpointInfo, error) {
+	var match *warehouses.EndpointInfo
+	for info, err := range w.ListWarehousesIter(ctx, warehouses.ListWarehousesRequest{}) {
+		if err != nil {
+			return nil, err
+		}
+		if deref(info.Name) != name {
+			continue
+		}
+		if match != nil {
+			return nil, fmt.Errorf("there are multiple SQL warehouses named %q", name)
+		}
+		match = info
 	}
-	if w.Channel != nil {
-		s.Channel = string(w.Channel.Name)
-	}
-	s.SetExist(true)
-	return s
+	return match, nil
 }
 
 func (h *SqlWarehouseHandler) Get(ctx context.Context, in SqlWarehouseState) (SqlWarehouseState, error) {
@@ -98,14 +112,14 @@ func (h *SqlWarehouseHandler) Get(ctx context.Context, in SqlWarehouseState) (Sq
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, warehouses.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	if in.ID != "" {
 		logDebugf(MsgLookup, "SqlWarehouse", "id="+in.ID)
-		resp, err := w.Warehouses.GetById(ctx, in.ID)
+		resp, err := w.GetWarehouse(ctx, warehouses.GetWarehouseRequest{Id: new(in.ID)})
 		if err != nil {
 			logInfof(MsgNotFound, "SqlWarehouse", "id="+in.ID)
 			return dsc.NotFound(SqlWarehouseState{ID: in.ID}, "SqlWarehouse", "id="+in.ID)
@@ -114,62 +128,48 @@ func (h *SqlWarehouseHandler) Get(ctx context.Context, in SqlWarehouseState) (Sq
 	}
 
 	logDebugf(MsgLookup, "SqlWarehouse", "name="+in.Name)
-	info, err := w.Warehouses.GetByName(ctx, in.Name)
-	if err != nil {
+	info, err := findWarehouseByName(ctx, w, in.Name)
+	if err != nil || info == nil {
 		logInfof(MsgNotFound, "SqlWarehouse", "name="+in.Name)
 		return dsc.NotFound(SqlWarehouseState{Name: in.Name}, "SqlWarehouse", "name="+in.Name)
 	}
 	return endpointInfoToState(info), nil
 }
 
-func buildCreateWarehouseRequest(input *SqlWarehouseState) sql.CreateWarehouseRequest {
-	req := sql.CreateWarehouseRequest{
-		Name:                    input.Name,
-		ClusterSize:             input.ClusterSize,
-		AutoStopMins:            input.AutoStopMins,
-		MinNumClusters:          input.MinNumClusters,
-		MaxNumClusters:          input.MaxNumClusters,
-		EnablePhoton:            input.EnablePhoton,
-		EnableServerlessCompute: input.EnableServerlessCompute,
-	}
-	if input.SpotInstancePolicy != "" {
-		req.SpotInstancePolicy = sql.SpotInstancePolicy(input.SpotInstancePolicy)
-	}
-	if input.WarehouseType != "" {
-		req.WarehouseType = sql.CreateWarehouseRequestWarehouseType(input.WarehouseType)
+func buildCreateWarehouseRequest(input *SqlWarehouseState) warehouses.CreateWarehouseRequest {
+	req := warehouses.CreateWarehouseRequest{
+		Name:        optional(input.Name),
+		ClusterSize: optional(input.ClusterSize),
+		// auto_stop_mins=0 means disable auto-stop; it is always sent.
+		AutoStopMins:            new(input.AutoStopMins),
+		MinNumClusters:          optional(input.MinNumClusters),
+		MaxNumClusters:          optional(input.MaxNumClusters),
+		EnablePhoton:            optional(input.EnablePhoton),
+		EnableServerlessCompute: optional(input.EnableServerlessCompute),
+		SpotInstancePolicy:      warehouses.EndpointSpotInstancePolicy(input.SpotInstancePolicy),
+		WarehouseType:           warehouses.WarehouseType(input.WarehouseType),
 	}
 	if input.Channel != "" {
-		req.Channel = &sql.Channel{Name: sql.ChannelName(input.Channel)}
-	}
-	// auto_stop_mins=0 means disable auto-stop; must be force-sent.
-	if input.AutoStopMins == 0 {
-		req.ForceSendFields = append(req.ForceSendFields, "AutoStopMins")
+		req.Channel = &warehouses.Channel{Name: warehouses.ChannelName(input.Channel)}
 	}
 	return req
 }
 
-func buildEditWarehouseRequest(id string, input *SqlWarehouseState, effectiveName string) sql.EditWarehouseRequest {
-	req := sql.EditWarehouseRequest{
-		Id:                      id,
-		Name:                    effectiveName,
-		ClusterSize:             input.ClusterSize,
-		AutoStopMins:            input.AutoStopMins,
-		MinNumClusters:          input.MinNumClusters,
-		MaxNumClusters:          input.MaxNumClusters,
-		EnablePhoton:            input.EnablePhoton,
-		EnableServerlessCompute: input.EnableServerlessCompute,
-	}
-	if input.SpotInstancePolicy != "" {
-		req.SpotInstancePolicy = sql.SpotInstancePolicy(input.SpotInstancePolicy)
-	}
-	if input.WarehouseType != "" {
-		req.WarehouseType = sql.EditWarehouseRequestWarehouseType(input.WarehouseType)
+func buildEditWarehouseRequest(id string, input *SqlWarehouseState, effectiveName string) warehouses.EditWarehouseRequest {
+	req := warehouses.EditWarehouseRequest{
+		Id:                      new(id),
+		Name:                    optional(effectiveName),
+		ClusterSize:             optional(input.ClusterSize),
+		AutoStopMins:            new(input.AutoStopMins),
+		MinNumClusters:          optional(input.MinNumClusters),
+		MaxNumClusters:          optional(input.MaxNumClusters),
+		EnablePhoton:            optional(input.EnablePhoton),
+		EnableServerlessCompute: optional(input.EnableServerlessCompute),
+		SpotInstancePolicy:      warehouses.EndpointSpotInstancePolicy(input.SpotInstancePolicy),
+		WarehouseType:           warehouses.WarehouseType(input.WarehouseType),
 	}
 	if input.Channel != "" {
-		req.Channel = &sql.Channel{Name: sql.ChannelName(input.Channel)}
-	}
-	if input.AutoStopMins == 0 {
-		req.ForceSendFields = append(req.ForceSendFields, "AutoStopMins")
+		req.Channel = &warehouses.Channel{Name: warehouses.ChannelName(input.Channel)}
 	}
 	return req
 }
@@ -184,7 +184,7 @@ func (h *SqlWarehouseHandler) Set(ctx context.Context, desired SqlWarehouseState
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, warehouses.NewClient)
 	if err != nil {
 		return desired, err
 	}
@@ -201,18 +201,18 @@ func (h *SqlWarehouseHandler) Set(ctx context.Context, desired SqlWarehouseState
 
 		// If the warehouse is STOPPED, Edit applies the config for next start
 		// without restarting. If RUNNING, wait for the restart to complete.
-		wait, err := w.Warehouses.Edit(ctx, editReq)
+		wait, err := w.EditWarehouse(ctx, editReq)
 		if err != nil {
 			return desired, fmt.Errorf("failed to update SQL warehouse: %w", err)
 		}
-		if current.State != "STOPPED" {
-			if _, err := wait.Get(); err != nil {
+		if current.State != string(warehouses.EndpointState_Stopped) {
+			if _, err := wait.Wait(ctx, lro.WithTimeout(warehouseWaitTimeout)); err != nil {
 				return desired, fmt.Errorf("failed waiting for SQL warehouse restart: %w", err)
 			}
 		}
 
 		// Re-fetch by ID (direct GET — strongly consistent).
-		updated, err := w.Warehouses.GetById(ctx, current.ID)
+		updated, err := w.GetWarehouse(ctx, warehouses.GetWarehouseRequest{Id: new(current.ID)})
 		if err != nil {
 			return desired, fmt.Errorf("failed to retrieve updated SQL warehouse: %w", err)
 		}
@@ -229,11 +229,11 @@ func (h *SqlWarehouseHandler) Set(ctx context.Context, desired SqlWarehouseState
 	}
 
 	createReq := buildCreateWarehouseRequest(&desired)
-	wait, err := w.Warehouses.Create(ctx, createReq)
+	wait, err := w.CreateWarehouse(ctx, createReq)
 	if err != nil {
 		return desired, fmt.Errorf("failed to create SQL warehouse: %w", err)
 	}
-	created, err := wait.Get()
+	created, err := wait.Wait(ctx, lro.WithTimeout(warehouseWaitTimeout))
 	if err != nil {
 		return desired, fmt.Errorf("failed waiting for SQL warehouse to start: %w", err)
 	}
@@ -252,8 +252,8 @@ func projectSqlWarehouseCreate(desired *SqlWarehouseState) SqlWarehouseState {
 }
 
 // projectSqlWarehouseUpdate mirrors buildEditWarehouseRequest: non-zero
-// desired values win, auto_stop_mins always comes from desired (Set
-// force-sends it even at 0), and read-only fields carry over from current.
+// desired values win, auto_stop_mins always comes from desired (Set always
+// sends it, even at 0), and read-only fields carry over from current.
 func projectSqlWarehouseUpdate(desired, current *SqlWarehouseState) SqlWarehouseState {
 	projected := *current
 	if desired.Name != "" {
@@ -320,64 +320,71 @@ func (h *SqlWarehouseHandler) Delete(ctx context.Context, in SqlWarehouseState) 
 		return err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, warehouses.NewClient)
 	if err != nil {
 		return err
 	}
 
 	warehouseID := in.ID
 	if warehouseID == "" {
-		info, lookupErr := w.Warehouses.GetByName(ctx, in.Name)
-		if lookupErr != nil {
+		info, lookupErr := findWarehouseByName(ctx, w, in.Name)
+		if lookupErr != nil || info == nil {
 			// Already absent — deleting a missing instance succeeds.
 			logInfof(MsgNotFound, "SqlWarehouse", "name="+in.Name)
 			return nil
 		}
-		warehouseID = info.Id
+		warehouseID = deref(info.Id)
 	}
 
 	logDebugf(MsgDelete, "SqlWarehouse", "id="+warehouseID)
 	// Stop the warehouse first if it is running, then delete it.
-	resp, err := w.Warehouses.GetById(ctx, warehouseID)
+	resp, err := w.GetWarehouse(ctx, warehouses.GetWarehouseRequest{Id: new(warehouseID)})
 	if err != nil {
 		// Warehouse already gone — nothing to do.
 		return nil
 	}
 
 	switch resp.State {
-	case sql.StateRunning, sql.StateStarting:
-		wait, err := w.Warehouses.Stop(ctx, sql.StopRequest{Id: warehouseID})
+	case warehouses.EndpointState_Running, warehouses.EndpointState_Starting:
+		wait, err := w.StopWarehouse(ctx, warehouses.StopRequest{Id: new(warehouseID)})
 		if err != nil {
 			return fmt.Errorf("failed to stop SQL warehouse: %w", err)
 		}
-		if _, err := wait.Get(); err != nil {
+		if _, err := wait.Wait(ctx, lro.WithTimeout(warehouseWaitTimeout)); err != nil {
 			return fmt.Errorf("failed waiting for SQL warehouse to stop: %w", err)
 		}
-	case sql.StateStopping:
-		_, err = w.Warehouses.WaitGetWarehouseStopped(ctx, warehouseID, 20*time.Minute, nil)
+	case warehouses.EndpointState_Stopping:
+		err := pollUntil(ctx, warehouseWaitTimeout, warehousePollInterval, func(ctx context.Context) (bool, error) {
+			current, err := w.GetWarehouse(ctx, warehouses.GetWarehouseRequest{Id: new(warehouseID)})
+			if err != nil {
+				return false, err
+			}
+			return current.State == warehouses.EndpointState_Stopped, nil
+		})
 		if err != nil {
 			return fmt.Errorf("failed waiting for SQL warehouse to stop: %w", err)
 		}
 	}
 
-	return w.Warehouses.DeleteById(ctx, warehouseID)
+	_, err = w.DeleteWarehouse(ctx, warehouses.DeleteWarehouseRequest{Id: new(warehouseID)})
+	return err
 }
 
 func (h *SqlWarehouseHandler) Export(ctx context.Context, _ SqlWarehouseState) ([]SqlWarehouseState, error) {
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, warehouses.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "SqlWarehouse")
-	warehouses, err := w.Warehouses.ListAll(ctx, sql.ListWarehousesRequest{})
+	list, err := collectAll(w.ListWarehousesIter(ctx, warehouses.ListWarehousesRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list SQL warehouses: %w", err)
 	}
 
 	var all []SqlWarehouseState
-	for i := range warehouses {
-		all = append(all, endpointInfoToState(&warehouses[i]))
+	for _, info := range list {
+		all = append(all, endpointInfoToState(info))
 	}
 
 	return all, nil

@@ -5,7 +5,8 @@ import (
 	"fmt"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
-	"github.com/databricks/databricks-sdk-go/service/catalog"
+	"github.com/databricks/sdk-go/uc/catalogs/v1"
+	"github.com/databricks/sdk-go/uc/schemas/v1"
 )
 
 // SchemaState represents the full state of a Unity Catalog schema. The schema
@@ -47,18 +48,18 @@ func schemaConfig() dsc.ResourceConfig {
 // SchemaHandler handles Schema resource operations.
 type SchemaHandler struct{}
 
-func schemaInfoToState(s *catalog.SchemaInfo) SchemaState {
+func schemaInfoToState(s *schemas.SchemaInfo) SchemaState {
 	state := SchemaState{
-		Name:                         s.Name,
-		CatalogName:                  s.CatalogName,
-		FullName:                     s.FullName,
-		Comment:                      s.Comment,
-		Owner:                        s.Owner,
-		StorageRoot:                  s.StorageRoot,
-		StorageLocation:              s.StorageLocation,
-		EnablePredictiveOptimization: string(s.EnablePredictiveOptimization),
-		SchemaID:                     s.SchemaId,
-		MetastoreID:                  s.MetastoreId,
+		Name:                         deref(s.Name),
+		CatalogName:                  deref(s.CatalogName),
+		FullName:                     deref(s.FullName),
+		Comment:                      deref(s.Comment),
+		Owner:                        deref(s.Owner),
+		StorageRoot:                  deref(s.StorageRoot),
+		StorageLocation:              deref(s.StorageLocation),
+		EnablePredictiveOptimization: deref(s.EnablePredictiveOptimization),
+		SchemaID:                     deref(s.SchemaId),
+		MetastoreID:                  deref(s.MetastoreId),
 		Properties:                   s.Properties,
 	}
 	state.SetExist(true)
@@ -70,14 +71,14 @@ func (h *SchemaHandler) Get(ctx context.Context, in SchemaState) (SchemaState, e
 		return in, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, schemas.NewClient)
 	if err != nil {
 		return in, err
 	}
 
 	fullName := schemaFullName(in.CatalogName, in.Name)
 	logDebugf(MsgLookup, "Schema", "full_name="+fullName)
-	s, err := w.Schemas.GetByFullName(ctx, fullName)
+	s, err := w.GetSchema(ctx, schemas.GetSchemaRequest{FullNameArg: new(fullName)})
 	if err != nil {
 		logInfof(MsgNotFound, "Schema", "full_name="+fullName)
 		return dsc.NotFound(SchemaState{Name: in.Name, CatalogName: in.CatalogName}, "Schema", "full_name="+fullName)
@@ -96,7 +97,7 @@ func (h *SchemaHandler) Set(ctx context.Context, desired SchemaState) (SchemaSta
 		return desired, err
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, schemas.NewClient)
 	if err != nil {
 		return desired, err
 	}
@@ -104,12 +105,12 @@ func (h *SchemaHandler) Set(ctx context.Context, desired SchemaState) (SchemaSta
 	fullName := schemaFullName(desired.CatalogName, desired.Name)
 	if current.ShouldExist() {
 		logInfof(MsgUpdate, "Schema", "full_name="+fullName)
-		updated, err := w.Schemas.Update(ctx, catalog.UpdateSchema{
-			FullName:                     fullName,
-			Comment:                      desired.Comment,
-			Owner:                        desired.Owner,
+		updated, err := w.UpdateSchema(ctx, schemas.UpdateSchemaRequest{
+			FullNameArg:                  new(fullName),
+			Comment:                      optional(desired.Comment),
+			Owner:                        optional(desired.Owner),
 			Properties:                   desired.Properties,
-			EnablePredictiveOptimization: catalog.EnablePredictiveOptimization(desired.EnablePredictiveOptimization),
+			EnablePredictiveOptimization: optional(desired.EnablePredictiveOptimization),
 		})
 		if err != nil {
 			return desired, fmt.Errorf("failed to update schema: %w", err)
@@ -118,12 +119,12 @@ func (h *SchemaHandler) Set(ctx context.Context, desired SchemaState) (SchemaSta
 	}
 
 	logInfof(MsgCreate, "Schema", "full_name="+fullName)
-	if _, err := w.Schemas.Create(ctx, catalog.CreateSchema{
-		CatalogName: desired.CatalogName,
-		Name:        desired.Name,
-		Comment:     desired.Comment,
+	if _, err := w.CreateSchema(ctx, schemas.CreateSchemaRequest{
+		CatalogName: new(desired.CatalogName),
+		Name:        new(desired.Name),
+		Comment:     optional(desired.Comment),
 		Properties:  desired.Properties,
-		StorageRoot: desired.StorageRoot,
+		StorageRoot: optional(desired.StorageRoot),
 	}); err != nil {
 		return desired, fmt.Errorf("failed to create schema: %w", err)
 	}
@@ -131,10 +132,10 @@ func (h *SchemaHandler) Set(ctx context.Context, desired SchemaState) (SchemaSta
 	// Owner and predictive optimization are not part of the create API;
 	// apply them with a follow-up update when specified.
 	if desired.Owner != "" || desired.EnablePredictiveOptimization != "" {
-		if _, err := w.Schemas.Update(ctx, catalog.UpdateSchema{
-			FullName:                     fullName,
-			Owner:                        desired.Owner,
-			EnablePredictiveOptimization: catalog.EnablePredictiveOptimization(desired.EnablePredictiveOptimization),
+		if _, err := w.UpdateSchema(ctx, schemas.UpdateSchemaRequest{
+			FullNameArg:                  new(fullName),
+			Owner:                        optional(desired.Owner),
+			EnablePredictiveOptimization: optional(desired.EnablePredictiveOptimization),
 		}); err != nil {
 			return desired, fmt.Errorf("failed to apply post-create schema settings: %w", err)
 		}
@@ -163,9 +164,9 @@ func projectSchemaCreate(desired *SchemaState) SchemaState {
 	return projected
 }
 
-// projectSchemaUpdate mirrors catalog.UpdateSchema: the SDK omits empty
-// values, so non-empty desired fields win; create-only and computed fields
-// carry over from the current state.
+// projectSchemaUpdate mirrors the update request: empty values are omitted,
+// so non-empty desired fields win; create-only and computed fields carry over
+// from the current state.
 func projectSchemaUpdate(desired, current *SchemaState) SchemaState {
 	projected := *current
 	if desired.Comment != "" {
@@ -218,42 +219,48 @@ func (h *SchemaHandler) Delete(ctx context.Context, in SchemaState) error {
 		return nil
 	}
 
-	w, err := workspaceClient()
+	w, err := workspaceClient(ctx, schemas.NewClient)
 	if err != nil {
 		return err
 	}
 
 	fullName := schemaFullName(in.CatalogName, in.Name)
 	logDebugf(MsgDelete, "Schema", "full_name="+fullName)
-	return w.Schemas.Delete(ctx, catalog.DeleteSchemaRequest{
-		FullName: fullName,
-		Force:    true,
+	_, err = w.DeleteSchema(ctx, schemas.DeleteSchemaRequest{
+		FullNameArg: new(fullName),
+		Force:       new(true),
 	})
+	return err
 }
 
 func (h *SchemaHandler) Export(ctx context.Context, _ SchemaState) ([]SchemaState, error) {
-	w, err := workspaceClient()
+	c, err := workspaceClient(ctx, catalogs.NewClient)
+	if err != nil {
+		return nil, err
+	}
+	w, err := workspaceClient(ctx, schemas.NewClient)
 	if err != nil {
 		return nil, err
 	}
 
 	logDebugf(MsgListAll, "Schema")
-	catalogs, err := w.Catalogs.ListAll(ctx, catalog.ListCatalogsRequest{})
+	allCatalogs, err := collectAll(c.ListCatalogsIter(ctx, catalogs.ListCatalogsRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list catalogs: %w", err)
 	}
 
 	var all []SchemaState
-	for i := range catalogs {
-		schemas, err := w.Schemas.ListAll(ctx, catalog.ListSchemasRequest{CatalogName: catalogs[i].Name})
+	for _, cat := range allCatalogs {
+		catalogName := deref(cat.Name)
+		list, err := collectAll(w.ListSchemasIter(ctx, schemas.ListSchemasRequest{CatalogName: new(catalogName)}))
 		if err != nil {
 			// Skip catalogs the caller cannot enumerate rather than
 			// failing the whole export.
-			logInfof(MsgSkipping, "Schema", "catalog="+catalogs[i].Name, err)
+			logInfof(MsgSkipping, "Schema", "catalog="+catalogName, err)
 			continue
 		}
-		for j := range schemas {
-			all = append(all, schemaInfoToState(&schemas[j]))
+		for _, s := range list {
+			all = append(all, schemaInfoToState(s))
 		}
 	}
 
