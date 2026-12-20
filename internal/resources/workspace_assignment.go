@@ -26,12 +26,12 @@ var workspaceAssignmentPermissions = []string{
 // assignment to one Databricks workspace.
 type WorkspaceAssignmentState struct {
 	dsc.ExistProperty
-	WorkspaceID          int64    `json:"workspace_id" description:"The numeric ID of the workspace the principal is assigned to."`
-	PrincipalID          int64    `json:"principal_id,omitempty" description:"The account-level numeric ID of the user, group, or service principal. Can be used instead of a name; when given together with a name, both must identify the same principal."`
 	UserName             string   `json:"user_name,omitempty" description:"The user name (email) of the account user to assign."`
 	GroupName            string   `json:"group_name,omitempty" description:"The display name of the account group to assign."`
 	ServicePrincipalName string   `json:"service_principal_name,omitempty" description:"The application ID of the account service principal to assign."`
 	Permissions          []string `json:"permissions,omitempty" description:"The workspace permission levels of the principal: USER or ADMIN. Order-insensitive. Required for set. This is the permission level only; entitlements are not set by this resource."`
+	WorkspaceID          int64    `json:"workspace_id" description:"The numeric ID of the workspace the principal is assigned to."`
+	PrincipalID          int64    `json:"principal_id,omitempty" description:"The account-level numeric ID of the user, group, or service principal. Can be used instead of a name; when given together with a name, both must identify the same principal."`
 }
 
 // principalName returns the name form of the principal the caller used

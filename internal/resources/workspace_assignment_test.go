@@ -588,7 +588,7 @@ func TestWorkspaceAssignmentStateJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal failed: %v", err)
 	}
-	const want = `{"_exist":true,"workspace_id":1234567890123456,"principal_id":9876543210987654,"group_name":"data-engineers","permissions":["USER"]}`
+	const want = `{"_exist":true,"group_name":"data-engineers","permissions":["USER"],"workspace_id":1234567890123456,"principal_id":9876543210987654}`
 	if string(raw) != want {
 		t.Errorf("json = %s, want %s", raw, want)
 	}
@@ -606,7 +606,7 @@ func TestWorkspaceAssignmentStateJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal failed: %v", err)
 	}
-	if string(raw) != `{"workspace_id":1,"user_name":"u@example.com"}` {
+	if string(raw) != `{"user_name":"u@example.com","workspace_id":1}` {
 		t.Errorf("json = %s", raw)
 	}
 }
@@ -671,12 +671,12 @@ func TestAwaitPrincipal(t *testing.T) {
 
 	failure := errors.New("lookup failed")
 	tests := []struct {
+		wantErr   error
 		name      string
 		foundAt   int // 1-based lookup that finds the principal, 0 for never
 		failAt    int // 1-based lookup that fails, 0 for none
-		wantFound bool
-		wantErr   error
 		wantCalls int // exact number of lookups, 0 to skip the check
+		wantFound bool
 	}{
 		{name: "found at once", foundAt: 1, wantFound: true, wantCalls: 1},
 		{name: "found after the account lists it", foundAt: 3, wantFound: true, wantCalls: 3},

@@ -14,12 +14,12 @@ func TestReadBackUntil(t *testing.T) {
 
 	failure := errors.New("read failed")
 	tests := []struct {
+		wantErr   error
 		name      string
+		want      string
 		reads     []string // values returned by successive reads; the last one repeats
 		failAt    int      // 1-based read that fails, 0 for none
-		want      string
-		wantErr   error
-		wantReads int // exact number of reads, 0 to skip the check
+		wantReads int      // exact number of reads, 0 to skip the check
 	}{
 		{name: "first read already reflects the write", reads: []string{"60"}, want: "60", wantReads: 1},
 		{name: "a stale read is retried", reads: []string{"730", "730", "60"}, want: "60", wantReads: 3},
