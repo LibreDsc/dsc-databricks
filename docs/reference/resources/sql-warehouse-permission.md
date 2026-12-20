@@ -41,6 +41,11 @@ No native `test`. The DSC engine synthesizes it from `get`. `set` applies
 the permission for the named principal only and leaves other principals'
 permissions on the warehouse alone; `delete` removes that principal's entry.
 
+`setWhatIf` predicts the permission for a `warehouse_name` that does not
+exist yet, with an empty `warehouse_id`, so a configuration document that
+creates the warehouse and grants the permission can be previewed as a whole.
+`set` itself fails when the warehouse does not exist.
+
 ## Example
 
 Give a group query access to a warehouse:

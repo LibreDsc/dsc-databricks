@@ -73,8 +73,10 @@ dsc config set -f .\policy.dsc.config.yaml
 - [Cluster][01]
 - [Command line][02]
 - [Exit codes][03]
+- [ClusterPolicyPermission][04]
 
 <!-- Link references -->
 [01]: cluster.md
 [02]: ../cli.md
 [03]: ../exit-codes.md
+[04]: cluster-policy-permission.md

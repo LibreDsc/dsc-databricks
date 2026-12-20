@@ -30,3 +30,31 @@ func pollUntil(ctx context.Context, timeout, interval time.Duration, check func(
 		}
 	}
 }
+
+// settingReadBackTimeout and settingReadBackInterval bound how long a Set
+// waits for a read to reflect the value it just wrote. The settings and
+// workspace-conf APIs can answer a read with the previous value for a moment
+// after a write, which would make Set report a stale after-state.
+var (
+	settingReadBackTimeout  = 15 * time.Second
+	settingReadBackInterval = time.Second
+)
+
+// readBackUntil calls get until matches reports that the read reflects the
+// write, then returns that state. A read that never catches up is not an
+// error: the write itself succeeded, so the last state read is returned as
+// is once the timeout has passed.
+func readBackUntil[T any](ctx context.Context, get func(context.Context) (T, error), matches func(T) bool) (T, error) {
+	deadline := time.Now().Add(settingReadBackTimeout)
+	for {
+		state, err := get(ctx)
+		if err != nil || matches(state) || !time.Now().Before(deadline) {
+			return state, err
+		}
+		select {
+		case <-ctx.Done():
+			return state, nil
+		case <-time.After(settingReadBackInterval):
+		}
+	}
+}

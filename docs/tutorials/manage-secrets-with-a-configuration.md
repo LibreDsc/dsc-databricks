@@ -56,7 +56,7 @@ and the ACL that live in it.
 Keep the value out of the document instead. DSC gives you two ways to do
 that: the [`secret()` function][06], which resolves a name through a
 registered secret extension when the configuration runs, and a
-[`securestring` parameter][07] referenced with [`parameters()`][08], whose
+[`secureString` parameter][07] referenced with [`parameters()`][08], whose
 value you supply at apply time. Both suit this resource, because
 `string_value` is write-only. The module never reads it back, so the value
 appears in neither `get` output, nor `export` output, nor a what-if
@@ -79,12 +79,12 @@ appears in neither `get` output, nor `export` output, nor a what-if
     `[secret('DatabricksApiToken', 'MyVault')]`, when more than one
     registered vault holds a secret under that name.
 
-=== "Pass a securestring parameter"
+=== "Pass a secureString parameter"
 
     ```yaml
     parameters:
       apiToken:
-        type: securestring
+        type: secureString
         metadata:
           description: Value stored in dsc-deployment/api-token.
     resources:
@@ -93,7 +93,7 @@ appears in neither `get` output, nor `export` output, nor a what-if
         properties:
           scope: dsc-deployment
           key: api-token
-          string_value: "[parameters('apiToken')]"
+          string_value: "[parameters('apiToken').secureString]"
     ```
 
     Supply the value at apply time, from a file your repository ignores or
@@ -192,7 +192,7 @@ dsc resource delete -r LibreDsc.Databricks/SecretScope --input '{"scope":"dsc-de
 - Re-applying a configuration only changes what drifted — the operation
   converges.
 - Secret values belong outside the document, resolved by `secret()` or
-  passed in as a `securestring` parameter.
+  passed in as a `secureString` parameter.
 
 ## Next steps
 

@@ -45,7 +45,7 @@ value is never returned, a `set` writes the value on every run.
 
 Store a secret in an existing scope. Never put a literal value in a
 configuration document you commit; resolve it with the `secret()` function
-or pass it in as a `securestring` parameter, as shown in
+or pass it in as a `secureString` parameter, as shown in
 [Manage secrets with a DSC configuration document][02]:
 
 ```yaml

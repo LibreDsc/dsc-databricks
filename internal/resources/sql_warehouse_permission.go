@@ -25,17 +25,13 @@ type SqlWarehousePermissionState struct {
 	PermissionLevel      string `json:"permission_level,omitempty" description:"The permission level: CAN_MANAGE, CAN_MONITOR, CAN_USE, CAN_VIEW, or IS_OWNER." enum:"CAN_MANAGE,CAN_MONITOR,CAN_USE,CAN_VIEW,IS_OWNER"`
 }
 
+// principal returns the principal the permission entry applies to.
+func (s *SqlWarehousePermissionState) principal() permissionPrincipal {
+	return permissionPrincipal{UserName: s.UserName, GroupName: s.GroupName, ServicePrincipalName: s.ServicePrincipalName}
+}
+
 func (s *SqlWarehousePermissionState) principalKey() (string, string) {
-	if s.UserName != "" {
-		return "user_name", s.UserName
-	}
-	if s.GroupName != "" {
-		return "group_name", s.GroupName
-	}
-	if s.ServicePrincipalName != "" {
-		return "service_principal_name", s.ServicePrincipalName
-	}
-	return "", ""
+	return s.principal().key()
 }
 
 func sqlWarehousePermissionConfig() dsc.ResourceConfig {
@@ -55,64 +51,30 @@ func sqlWarehousePermissionConfig() dsc.ResourceConfig {
 // SqlWarehousePermissionHandler handles SqlWarehousePermission resource operations.
 type SqlWarehousePermissionHandler struct{}
 
-// principalNames unpacks the principal oneof of an access control entry into
-// the three principal kinds; exactly one is non-empty.
-func principalNames(entry *accessmanagement.AccessControlResponse) (userName, groupName, servicePrincipalName string) {
-	switch p := entry.PrincipalName.(type) {
-	case *accessmanagement.AccessControlResponse_PrincipalName_UserName:
-		userName = p.UserName
-	case *accessmanagement.AccessControlResponse_PrincipalName_GroupName:
-		groupName = p.GroupName
-	case *accessmanagement.AccessControlResponse_PrincipalName_ServicePrincipalName:
-		servicePrincipalName = p.ServicePrincipalName
-	}
-	return userName, groupName, servicePrincipalName
-}
+// The principal handling itself is shared with the other permission resources
+// and lives in object_permission.go; the functions below bind it to the
+// warehouse state.
 
 // warehouseAccessControlRequest builds a permission entry for exactly one
 // principal kind (user, group, or service principal — checked in that order).
 func warehouseAccessControlRequest(userName, groupName, servicePrincipalName, level string) accessmanagement.AccessControlRequest {
-	req := accessmanagement.AccessControlRequest{PermissionLevel: accessmanagement.PermissionLevel(level)}
-	switch {
-	case userName != "":
-		req.PrincipalName = &accessmanagement.AccessControlRequest_PrincipalName_UserName{UserName: userName}
-	case groupName != "":
-		req.PrincipalName = &accessmanagement.AccessControlRequest_PrincipalName_GroupName{GroupName: groupName}
-	case servicePrincipalName != "":
-		req.PrincipalName = &accessmanagement.AccessControlRequest_PrincipalName_ServicePrincipalName{ServicePrincipalName: servicePrincipalName}
-	}
-	return req
+	principal := permissionPrincipal{UserName: userName, GroupName: groupName, ServicePrincipalName: servicePrincipalName}
+	return principal.accessControlRequest(level)
 }
 
 func matchesWarehousePrincipal(entry accessmanagement.AccessControlResponse, req *SqlWarehousePermissionState) bool {
-	userName, groupName, servicePrincipalName := principalNames(&entry)
-	if req.UserName != "" {
-		return userName == req.UserName
-	}
-	if req.GroupName != "" {
-		return groupName == req.GroupName
-	}
-	if req.ServicePrincipalName != "" {
-		return servicePrincipalName == req.ServicePrincipalName
-	}
-	return false
+	return req.principal().matches(&entry)
 }
 
 func directWarehousePermissionLevel(entry accessmanagement.AccessControlResponse) string {
-	for _, p := range entry.AllPermissions {
-		if !deref(p.Inherited) {
-			return string(p.PermissionLevel)
-		}
-	}
-	return ""
+	return directPermissionLevel(&entry)
 }
 
 func validateWarehousePermissionIdentity(in *SqlWarehousePermissionState) error {
 	if err := requireAtLeastOne("warehouse_id or warehouse_name", in.WarehouseID, in.WarehouseName); err != nil {
 		return err
 	}
-	return requireAtLeastOne("user_name, group_name, or service_principal_name",
-		in.UserName, in.GroupName, in.ServicePrincipalName)
+	return in.principal().validate()
 }
 
 // warehousePermissionClients bundles the two API clients the resource needs:
@@ -135,10 +97,7 @@ func newWarehousePermissionClients(ctx context.Context) (*warehousePermissionCli
 }
 
 func (c *warehousePermissionClients) getPermissions(ctx context.Context, warehouseID string) (*accessmanagement.PermissionsResponse, error) {
-	return c.acl.GetObjectPermissions(ctx, accessmanagement.GetObjectPermissionsRequest{
-		RequestObjectType: new(warehousePermissionObjectType),
-		RequestObjectId:   new(warehouseID),
-	})
+	return getObjectPermissions(ctx, c.acl, warehousePermissionObjectType, warehouseID)
 }
 
 func (h *SqlWarehousePermissionHandler) Get(ctx context.Context, in SqlWarehousePermissionState) (SqlWarehousePermissionState, error) {
@@ -226,8 +185,11 @@ func (h *SqlWarehousePermissionHandler) Set(ctx context.Context, desired SqlWare
 	warehouseID := desired.WarehouseID
 	if warehouseID == "" {
 		info, err := findWarehouseByName(ctx, c.warehouses, desired.WarehouseName)
-		if err != nil || info == nil {
-			return desired, fmt.Errorf("SQL warehouse not found by name=%s: %w", desired.WarehouseName, err)
+		if err != nil {
+			return desired, fmt.Errorf("failed to look up SQL warehouse by name=%s: %w", desired.WarehouseName, err)
+		}
+		if info == nil {
+			return desired, fmt.Errorf("SQL warehouse not found by name=%s", desired.WarehouseName)
 		}
 		warehouseID = deref(info.Id)
 	}
@@ -270,11 +232,16 @@ func (h *SqlWarehousePermissionHandler) SetWhatIf(ctx context.Context, desired S
 	warehouseName := desired.WarehouseName
 	if warehouseID == "" {
 		info, err := findWarehouseByName(ctx, w, warehouseName)
-		if err != nil || info == nil {
-			return desired, fmt.Errorf("SQL warehouse not found by name=%s: %w", warehouseName, err)
+		if err != nil {
+			return desired, fmt.Errorf("failed to look up SQL warehouse by name=%s: %w", warehouseName, err)
 		}
-		warehouseID = deref(info.Id)
-		warehouseName = deref(info.Name)
+		// A warehouse that is named but not there yet, as in a what-if run of
+		// a document that also creates it, is predicted with its
+		// server-assigned ID empty. Set itself still fails in that case.
+		if info != nil {
+			warehouseID = deref(info.Id)
+			warehouseName = deref(info.Name)
+		}
 	}
 
 	principalType, principalName := desired.principalKey()
@@ -321,19 +288,9 @@ func (h *SqlWarehousePermissionHandler) Delete(ctx context.Context, in SqlWareho
 		return nil // Cannot read permissions — nothing to delete.
 	}
 
-	// Build a new ACL list containing all direct permissions except the one being removed.
-	var filtered []accessmanagement.AccessControlRequest
-	for _, entry := range perms.AccessControlList {
-		if matchesWarehousePrincipal(entry, &in) {
-			continue
-		}
-		level := directWarehousePermissionLevel(entry)
-		if level == "" {
-			continue // Skip inherited-only entries.
-		}
-		userName, groupName, servicePrincipalName := principalNames(&entry)
-		filtered = append(filtered, warehouseAccessControlRequest(userName, groupName, servicePrincipalName, level))
-	}
+	// Build a new ACL list containing all direct permissions except the one
+	// being removed; inherited-only entries are skipped.
+	filtered, _ := accessControlListWithout(perms.AccessControlList, in.principal())
 
 	// PUT (SetObjectPermissions) replaces all direct permissions with the filtered list.
 	_, err = c.acl.SetObjectPermissions(ctx, accessmanagement.SetObjectPermissionsRequest{

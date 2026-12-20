@@ -112,9 +112,11 @@ nav:
           - User: reference/resources/user.md
           - AccountUser: reference/resources/account-user.md
           - Group: reference/resources/group.md
+          - AccountGroup: reference/resources/account-group.md
           - ServicePrincipal: reference/resources/service-principal.md
           - Cluster: reference/resources/cluster.md
           - ClusterPolicy: reference/resources/cluster-policy.md
+          - ClusterPolicyPermission: reference/resources/cluster-policy-permission.md
           - Repo: reference/resources/repo.md
           - Secret: reference/resources/secret.md
           - SecretScope: reference/resources/secret-scope.md
@@ -123,6 +125,8 @@ nav:
           - SqlWarehousePermission: reference/resources/sql-warehouse-permission.md
           - WorkspaceConf: reference/resources/workspace-conf.md
           - WorkspaceSetting: reference/resources/workspace-setting.md
+          - AccountSetting: reference/resources/account-setting.md
+          - WorkspaceAssignment: reference/resources/workspace-assignment.md
       - Command line: reference/cli.md
       - Environment variables: reference/environment-variables.md
       - Exit codes: reference/exit-codes.md

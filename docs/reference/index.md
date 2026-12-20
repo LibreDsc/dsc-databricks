@@ -5,30 +5,34 @@ resource type is prefixed with `LibreDsc.Databricks/`.
 
 ## Resource types
 
-| Type                           | Description                                               | Custom test |
-|--------------------------------|-----------------------------------------------------------|-------------|
-| [`Catalog`][10]                | Manage Unity Catalog catalogs in a Databricks workspace   | Yes         |
-| [`Schema`][11]                 | Manage Unity Catalog schemas in a Databricks workspace    | No          |
-| [`Volume`][16]                 | Manage Unity Catalog volumes in a Databricks workspace    | No          |
-| [`StorageCredential`][14]      | Manage Unity Catalog storage credentials                  | Yes         |
-| [`ServiceCredential`][17]      | Manage Unity Catalog service credentials                  | Yes         |
-| [`ExternalLocation`][18]       | Manage Unity Catalog external locations                   | No          |
-| [`Connection`][19]             | Manage Unity Catalog connections for Lakehouse Federation | No          |
-| [`Grant`][13]                  | Manage Unity Catalog privilege grants for a principal     | Yes         |
-| [`User`][20]                   | Manage Databricks workspace users                         | Yes         |
-| [`AccountUser`][21]            | Manage Databricks account-level users                     | Yes         |
-| [`Group`][22]                  | Manage Databricks groups                                  | Yes         |
-| [`ServicePrincipal`][23]       | Manage Databricks service principals                      | Yes         |
-| [`Cluster`][12]                | Manage Databricks compute clusters                        | No          |
-| [`ClusterPolicy`][24]          | Manage Databricks cluster policies                        | No          |
-| [`Repo`][25]                   | Manage Databricks Git folders (repos)                     | No          |
-| [`Secret`][26]                 | Manage Databricks secrets                                 | No          |
-| [`SecretScope`][15]            | Manage Databricks secret scopes                           | Yes         |
-| [`SecretAcl`][27]              | Manage Databricks secret ACLs                             | Yes         |
-| [`SqlWarehouse`][28]           | Manage Databricks SQL warehouses                          | No          |
-| [`SqlWarehousePermission`][29] | Manage Databricks SQL warehouse permissions               | No          |
-| [`WorkspaceConf`][30]          | Manage Databricks workspace configuration                 | No          |
-| [`WorkspaceSetting`][31]       | Manage Databricks workspace-level settings                | No          |
+| Type                            | Description                                               | Custom test |
+|---------------------------------|-----------------------------------------------------------|-------------|
+| [`Catalog`][10]                 | Manage Unity Catalog catalogs in a Databricks workspace   | Yes         |
+| [`Schema`][11]                  | Manage Unity Catalog schemas in a Databricks workspace    | No          |
+| [`Volume`][16]                  | Manage Unity Catalog volumes in a Databricks workspace    | No          |
+| [`StorageCredential`][14]       | Manage Unity Catalog storage credentials                  | Yes         |
+| [`ServiceCredential`][17]       | Manage Unity Catalog service credentials                  | Yes         |
+| [`ExternalLocation`][18]        | Manage Unity Catalog external locations                   | No          |
+| [`Connection`][19]              | Manage Unity Catalog connections for Lakehouse Federation | No          |
+| [`Grant`][13]                   | Manage Unity Catalog privilege grants for a principal     | Yes         |
+| [`User`][20]                    | Manage Databricks workspace users                         | Yes         |
+| [`AccountUser`][21]             | Manage Databricks account-level users                     | Yes         |
+| [`Group`][22]                   | Manage Databricks groups                                  | Yes         |
+| [`AccountGroup`][32]            | Manage Databricks account-level groups                    | Yes         |
+| [`ServicePrincipal`][23]        | Manage Databricks service principals                      | Yes         |
+| [`Cluster`][12]                 | Manage Databricks compute clusters                        | No          |
+| [`ClusterPolicy`][24]           | Manage Databricks cluster policies                        | No          |
+| [`ClusterPolicyPermission`][35] | Manage Databricks cluster policy permissions              | No          |
+| [`Repo`][25]                    | Manage Databricks Git folders (repos)                     | No          |
+| [`Secret`][26]                  | Manage Databricks secrets                                 | No          |
+| [`SecretScope`][15]             | Manage Databricks secret scopes                           | Yes         |
+| [`SecretAcl`][27]               | Manage Databricks secret ACLs                             | Yes         |
+| [`SqlWarehouse`][28]            | Manage Databricks SQL warehouses                          | No          |
+| [`SqlWarehousePermission`][29]  | Manage Databricks SQL warehouse permissions               | No          |
+| [`WorkspaceConf`][30]           | Manage Databricks workspace configuration                 | No          |
+| [`WorkspaceSetting`][31]        | Manage Databricks workspace-level settings                | No          |
+| [`AccountSetting`][33]          | Manage Databricks account-level settings                  | No          |
+| [`WorkspaceAssignment`][34]     | Manage account principal assignments to a workspace       | Yes         |
 
 Every resource implements the `get`, `set`, `delete`, `export`, and
 `setWhatIf` capabilities. Resources marked *Yes* in the *Custom test* column
@@ -101,3 +105,7 @@ satisfies both at once. See [Environment variables][02] and
 [29]: resources/sql-warehouse-permission.md
 [30]: resources/workspace-conf.md
 [31]: resources/workspace-setting.md
+[32]: resources/account-group.md
+[33]: resources/account-setting.md
+[34]: resources/workspace-assignment.md
+[35]: resources/cluster-policy-permission.md

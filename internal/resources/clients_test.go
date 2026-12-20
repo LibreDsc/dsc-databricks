@@ -65,14 +65,14 @@ func TestWorkspaceClientResolvesFromEnvironment(t *testing.T) {
 }
 
 func TestIsNotFound(t *testing.T) {
-	notFound := apierr.FromHTTPError(http.StatusNotFound, nil, []byte(`{"error_code":"RESOURCE_DOES_NOT_EXIST","message":"gone"}`))
+	notFound := apierr.FromHTTP(apierr.HTTPInput{StatusCode: http.StatusNotFound, Body: []byte(`{"error_code":"RESOURCE_DOES_NOT_EXIST","message":"gone"}`)})
 	if !isNotFound(notFound) {
 		t.Error("404 API error must be reported as not found")
 	}
 	if !isNotFound(errors.Join(errors.New("wrapped"), notFound)) {
 		t.Error("wrapped 404 must be reported as not found")
 	}
-	if isNotFound(apierr.FromHTTPError(http.StatusForbidden, nil, nil)) {
+	if isNotFound(apierr.FromHTTP(apierr.HTTPInput{StatusCode: http.StatusForbidden})) {
 		t.Error("403 must not be reported as not found")
 	}
 	if isNotFound(errors.New("plain")) || isNotFound(nil) {

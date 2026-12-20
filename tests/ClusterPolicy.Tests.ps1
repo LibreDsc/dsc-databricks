@@ -169,6 +169,339 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
         }
     }
 
+    # These contexts reuse the policy created earlier ($script:testPolicyId):
+    # a permission needs a policy to sit on, and the policy is deleted in the
+    # 'Delete Operation' context below.
+
+    Context 'ClusterPolicyPermission - Discovery' -Tag 'Discovery', 'ClusterPolicyPermission' {
+        It 'should be found by dsc' {
+            $result = dsc resource list LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+            $result | Should -Not -BeNullOrEmpty
+            $result.type | Should -Be 'LibreDsc.Databricks/ClusterPolicyPermission'
+        }
+
+        It 'should report correct capabilities' {
+            $result = dsc resource list LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+            $result.capabilities | Should -Contain 'get'
+            $result.capabilities | Should -Contain 'set'
+            $result.capabilities | Should -Contain 'delete'
+            $result.capabilities | Should -Contain 'export'
+            $result.capabilities | Should -Contain 'setWhatIf'
+        }
+    }
+
+    Context 'ClusterPolicyPermission - Schema Validation' -Tag 'Schema', 'ClusterPolicyPermission' {
+        It 'should return valid JSON schema' {
+            $result = dsc resource schema -r LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+            $result | Should -Not -BeNullOrEmpty
+            $result.'$schema' | Should -Be 'https://json-schema.org/draft/2020-12/schema'
+            $result.properties.policy_id | Should -Not -BeNullOrEmpty
+            $result.properties.policy_name | Should -Not -BeNullOrEmpty
+            $result.properties.permission_level | Should -Not -BeNullOrEmpty
+        }
+
+        It 'should include _exist property with default true' {
+            $result = dsc resource schema -r LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+            $result.properties._exist | Should -Not -BeNullOrEmpty
+            $result.properties._exist.type | Should -Be 'boolean'
+            $result.properties._exist.default | Should -Be $true
+        }
+
+        It 'should include principal properties' {
+            $result = dsc resource schema -r LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+            $result.properties.user_name | Should -Not -BeNullOrEmpty
+            $result.properties.group_name | Should -Not -BeNullOrEmpty
+            $result.properties.service_principal_name | Should -Not -BeNullOrEmpty
+        }
+
+        It 'should only accept CAN_USE as permission level' {
+            $result = dsc resource schema -r LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+            @($result.properties.permission_level.enum) | Should -Be @('CAN_USE')
+        }
+    }
+
+    Context 'ClusterPolicyPermission - Get Operation' -Tag 'Get', 'ClusterPolicyPermission' {
+        BeforeEach {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+        }
+
+        It 'should return _exist=false for a non-existent permission' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'nonexistent-group-dsc-test-000'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource get -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $result.actualState._exist | Should -Be $false
+        }
+
+        It 'should return _exist=false for a non-existent policy' {
+            $inputJson = @{
+                policy_name = 'dsc-nonexistent-policy-000'
+                group_name  = 'users'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource get -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState._exist | Should -Be $false
+        }
+
+        It 'should not report the inherited permission of the admins group' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'admins'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource get -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $result.actualState._exist | Should -Be $false
+        }
+    }
+
+    Context 'ClusterPolicyPermission - Set Operation' -Tag 'Set', 'ClusterPolicyPermission' {
+        BeforeEach {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+        }
+
+        It 'should grant CAN_USE to the users group' {
+            $inputJson = @{
+                policy_id        = $script:testPolicyId
+                group_name       = 'users'
+                permission_level = 'CAN_USE'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource set -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.afterState._exist | Should -Be $true
+            $result.afterState.group_name | Should -Be 'users'
+            $result.afterState.permission_level | Should -Be 'CAN_USE'
+            $result.afterState.policy_id | Should -Be $script:testPolicyId
+            $result.changedProperties | Should -Contain 'permission_level'
+        }
+
+        It 'should verify the permission via get' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'users'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource get -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $result.actualState._exist | Should -Be $true
+            $result.actualState.permission_level | Should -Be 'CAN_USE'
+        }
+
+        It 'should fail for a policy that does not exist' {
+            $inputJson = @{
+                policy_name      = 'dsc-nonexistent-policy-000'
+                group_name       = 'users'
+                permission_level = 'CAN_USE'
+            } | ConvertTo-Json -Compress
+
+            dsc resource set -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson 2>$null | Out-Null
+            $LASTEXITCODE | Should -Not -Be 0
+        }
+    }
+
+    Context 'ClusterPolicyPermission - Get by policy name' -Tag 'Get', 'ClusterPolicyPermission' {
+        BeforeEach {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+        }
+
+        It 'should find the permission by policy name' {
+            $inputJson = @{
+                policy_name = $script:testPolicyName
+                group_name  = 'users'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource get -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $result.actualState._exist | Should -Be $true
+            $result.actualState.policy_id | Should -Be $script:testPolicyId
+            $result.actualState.policy_name | Should -Be $script:testPolicyName
+            $result.actualState.permission_level | Should -Be 'CAN_USE'
+        }
+    }
+
+    Context 'ClusterPolicyPermission - Export Operation' -Tag 'Export', 'ClusterPolicyPermission' {
+        BeforeEach {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+        }
+
+        It 'should export permissions including the test permission' {
+            $result = dsc resource export -r LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+            $result | Should -Not -BeNullOrEmpty
+            $result.resources | Should -Not -BeNullOrEmpty
+
+            $found = $result.resources | Where-Object {
+                $_.properties.policy_id -eq $script:testPolicyId -and $_.properties.group_name -eq 'users'
+            }
+            $found | Should -Not -BeNullOrEmpty
+            $found.properties._exist | Should -Be $true
+            $found.properties.policy_name | Should -Be $script:testPolicyName
+            $found.properties.permission_level | Should -Be 'CAN_USE'
+        }
+
+        It 'should not export inherited permissions' {
+            $result = dsc resource export -r LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+
+            # Workspace admins inherit their permission on every policy; only
+            # the permission granted directly on the policy is an instance.
+            $admins = $result.resources | Where-Object {
+                $_.properties.policy_id -eq $script:testPolicyId -and $_.properties.group_name -eq 'admins'
+            }
+            $admins | Should -BeNullOrEmpty
+
+            $withoutLevel = $result.resources | Where-Object { -not $_.properties.permission_level }
+            $withoutLevel | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'ClusterPolicyPermission - WhatIf Operation' -Tag 'WhatIf', 'ClusterPolicyPermission' {
+        BeforeEach {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+        }
+
+        It 'should predict a permission grant without applying it' {
+            $result = Invoke-DscWhatIf -ResourceType 'LibreDsc.Databricks/ClusterPolicyPermission' -Properties @{
+                policy_id        = $script:testPolicyId
+                group_name       = 'admins'
+                permission_level = 'CAN_USE'
+            }
+            $LASTEXITCODE | Should -Be 0
+            $result.metadata.'Microsoft.DSC'.executionType | Should -Be 'whatIf'
+            $result.results[0].result.afterState._exist | Should -Be $true
+            $result.results[0].result.afterState.group_name | Should -Be 'admins'
+            $result.results[0].result.afterState.permission_level | Should -Be 'CAN_USE'
+            $result.results[0].result.afterState.policy_id | Should -Be $script:testPolicyId
+        }
+
+        It 'should not have granted the permission' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'admins'
+            } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict a grant on a policy that does not exist yet' {
+            # The document that grants the permission usually creates the
+            # policy first, and a what-if run of that document creates nothing.
+            $script:whatIfPolicyName = New-TestClusterPolicyName
+            $result = Invoke-DscWhatIf -ResourceType 'LibreDsc.Databricks/ClusterPolicyPermission' -Properties @{
+                policy_name      = $script:whatIfPolicyName
+                group_name       = 'users'
+                permission_level = 'CAN_USE'
+            }
+            $LASTEXITCODE | Should -Be 0
+            $result.metadata.'Microsoft.DSC'.executionType | Should -Be 'whatIf'
+            $result.results[0].result.afterState._exist | Should -Be $true
+            $result.results[0].result.afterState.policy_name | Should -Be $script:whatIfPolicyName
+            $result.results[0].result.afterState.policy_id | Should -BeNullOrEmpty
+            $result.results[0].result.afterState.permission_level | Should -Be 'CAN_USE'
+        }
+
+        It 'should not have created that policy' {
+            $inputJson = @{ name = $script:whatIfPolicyName } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/ClusterPolicy --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $false
+        }
+    }
+
+    Context 'ClusterPolicyPermission - Delete Operation' -Tag 'Delete', 'ClusterPolicyPermission' {
+        BeforeEach {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+        }
+
+        It 'should delete the permission' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'users'
+            } | ConvertTo-Json -Compress
+
+            dsc resource delete -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | Out-Null
+            $LASTEXITCODE | Should -Be 0
+        }
+
+        It 'should confirm the permission is gone via get' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'users'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource get -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $result.actualState._exist | Should -Be $false
+        }
+
+        It 'should succeed when the permission is already gone' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'users'
+            } | ConvertTo-Json -Compress
+
+            dsc resource delete -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | Out-Null
+            $LASTEXITCODE | Should -Be 0
+        }
+
+        It 'should succeed when the policy does not exist' {
+            $inputJson = @{
+                policy_name = 'dsc-nonexistent-policy-000'
+                group_name  = 'users'
+            } | ConvertTo-Json -Compress
+
+            dsc resource delete -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | Out-Null
+            $LASTEXITCODE | Should -Be 0
+        }
+
+        It 'should have left the policy itself in place' {
+            $inputJson = @{ policy_id = $script:testPolicyId } | ConvertTo-Json -Compress
+            $result = dsc resource get -r LibreDsc.Databricks/ClusterPolicy --input $inputJson | ConvertFrom-Json
+            $result.actualState._exist | Should -Be $true
+        }
+    }
+
+    Context 'ClusterPolicyPermission - Idempotency' -Tag 'Idempotency', 'ClusterPolicyPermission' {
+        BeforeAll {
+            if (-not $script:testPolicyId) { return }
+
+            $inputJson = @{
+                policy_name      = $script:testPolicyName
+                group_name       = 'users'
+                permission_level = 'CAN_USE'
+            } | ConvertTo-Json -Compress
+            dsc resource set -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | Out-Null
+        }
+
+        AfterAll {
+            if ($script:testPolicyId)
+            {
+                try
+                {
+                    $inputJson = @{
+                        policy_id  = $script:testPolicyId
+                        group_name = 'users'
+                    } | ConvertTo-Json -Compress
+                    dsc resource delete -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson 2>$null | Out-Null
+                }
+                catch { }
+            }
+        }
+
+        It 'should be idempotent when set is called with the same desired state' {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+            $inputJson = @{
+                policy_name      = $script:testPolicyName
+                group_name       = 'users'
+                permission_level = 'CAN_USE'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource set -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.afterState._exist | Should -Be $true
+            $result.afterState.policy_id | Should -Be $script:testPolicyId
+            $result.afterState.permission_level | Should -Be 'CAN_USE'
+            $result.changedProperties | Should -BeNullOrEmpty
+        }
+    }
+
     Context 'Delete Operation' -Tag 'Delete' {
         It 'should delete the test policy by policy_id' {
             $inputJson = @{ policy_id = $script:testPolicyId } | ConvertTo-Json -Compress
