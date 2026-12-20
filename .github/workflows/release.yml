@@ -147,6 +147,17 @@ jobs:
           $x64 = "$base/dsc_databricks_${env:VERSION}_windows_amd64.zip"
           $arm64 = "$base/dsc_databricks_${env:VERSION}_windows_arm64.zip"
 
+          # wingetcreate pushes the manifest to the fork of the token's owner and
+          # stops when that fork is behind microsoft/winget-pkgs. Bring the fork
+          # level first, so a release never depends on somebody syncing by hand.
+          $env:GH_TOKEN = $env:WINGET_TOKEN
+          $owner = gh api user --jq .login
+          if ($LASTEXITCODE -ne 0 -or -not $owner) { throw 'Could not read the owner of WINGET_TOKEN.' }
+          gh repo sync "$owner/winget-pkgs" --source microsoft/winget-pkgs --branch master
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not sync $owner/winget-pkgs with microsoft/winget-pkgs. A classic token needs the scopes public_repo and workflow."
+          }
+
           Invoke-WebRequest -Uri https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
           .\wingetcreate.exe update LibreDsc.DscDatabricks `
             --version $env:VERSION `
