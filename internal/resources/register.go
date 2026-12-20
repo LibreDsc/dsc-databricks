@@ -10,6 +10,7 @@ func RegisterAll(m *dsc.Manager) {
 	dsc.MustRegister(m, dsc.MustResource[UserState](&UserHandler{}, userConfig()))
 	dsc.MustRegister(m, dsc.MustResource[AccountUserState](&AccountUserHandler{}, accountUserConfig()))
 	dsc.MustRegister(m, dsc.MustResource[GroupState](&GroupHandler{}, groupConfig()))
+	dsc.MustRegister(m, dsc.MustResource[AccountGroupState](&AccountGroupHandler{}, accountGroupConfig()))
 	dsc.MustRegister(m, dsc.MustResource[ServicePrincipalState](&ServicePrincipalHandler{}, servicePrincipalConfig()))
 	dsc.MustRegister(m, dsc.MustResource[CatalogState](&CatalogHandler{}, catalogConfig()))
 	dsc.MustRegister(m, dsc.MustResource[SchemaState](&SchemaHandler{}, schemaConfig()))
@@ -21,6 +22,7 @@ func RegisterAll(m *dsc.Manager) {
 	dsc.MustRegister(m, dsc.MustResource[GrantState](&GrantHandler{}, grantConfig()))
 	dsc.MustRegister(m, dsc.MustResource[ClusterState](&ClusterHandler{}, clusterConfig()))
 	dsc.MustRegister(m, dsc.MustResource[ClusterPolicyState](&ClusterPolicyHandler{}, clusterPolicyConfig()))
+	dsc.MustRegister(m, dsc.MustResource[ClusterPolicyPermissionState](&ClusterPolicyPermissionHandler{}, clusterPolicyPermissionConfig()))
 	dsc.MustRegister(m, dsc.MustResource[RepoState](&RepoHandler{}, repoConfig()))
 	dsc.MustRegister(m, dsc.MustResource[SecretState](&SecretHandler{}, secretConfig()))
 	dsc.MustRegister(m, dsc.MustResource[SecretScopeState](&SecretScopeHandler{}, secretScopeConfig()))
@@ -29,4 +31,6 @@ func RegisterAll(m *dsc.Manager) {
 	dsc.MustRegister(m, dsc.MustResource[SqlWarehousePermissionState](&SqlWarehousePermissionHandler{}, sqlWarehousePermissionConfig()))
 	dsc.MustRegister(m, dsc.MustResource[WorkspaceConfState](&WorkspaceConfHandler{}, workspaceConfConfig()))
 	dsc.MustRegister(m, dsc.MustResource[WorkspaceSettingState](&WorkspaceSettingHandler{}, workspaceSettingConfig()))
+	dsc.MustRegister(m, dsc.MustResource[AccountSettingState](&AccountSettingHandler{}, accountSettingConfig()))
+	dsc.MustRegister(m, dsc.MustResource[WorkspaceAssignmentState](&WorkspaceAssignmentHandler{}, workspaceAssignmentConfig()))
 }

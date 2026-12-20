@@ -16,6 +16,7 @@ var testableResources = []string{
 	"LibreDsc.Databricks/User",
 	"LibreDsc.Databricks/AccountUser",
 	"LibreDsc.Databricks/Group",
+	"LibreDsc.Databricks/AccountGroup",
 	"LibreDsc.Databricks/ServicePrincipal",
 	"LibreDsc.Databricks/Catalog",
 	"LibreDsc.Databricks/StorageCredential",
@@ -23,33 +24,38 @@ var testableResources = []string{
 	"LibreDsc.Databricks/Grant",
 	"LibreDsc.Databricks/SecretScope",
 	"LibreDsc.Databricks/SecretAcl",
+	"LibreDsc.Databricks/WorkspaceAssignment",
 }
 
 // expectedRequired pins the schema required lists so tag changes that would
 // alter the public schema contract fail loudly.
 var expectedRequired = map[string][]string{
-	"LibreDsc.Databricks/User":                   {"user_name"},
-	"LibreDsc.Databricks/AccountUser":            {"user_name"},
-	"LibreDsc.Databricks/Group":                  {}, // id OR display_name identifies a group; neither is unconditionally required
-	"LibreDsc.Databricks/ServicePrincipal":       {"display_name"},
-	"LibreDsc.Databricks/Catalog":                {"name"},
-	"LibreDsc.Databricks/Schema":                 {"catalog_name", "name"},
-	"LibreDsc.Databricks/Volume":                 {"catalog_name", "name", "schema_name"},
-	"LibreDsc.Databricks/StorageCredential":      {"name"},
-	"LibreDsc.Databricks/ServiceCredential":      {"name"},
-	"LibreDsc.Databricks/ExternalLocation":       {"name"},
-	"LibreDsc.Databricks/Connection":             {"name"},
-	"LibreDsc.Databricks/Grant":                  {"full_name", "principal", "securable_type"},
-	"LibreDsc.Databricks/Cluster":                {},
-	"LibreDsc.Databricks/ClusterPolicy":          {},
-	"LibreDsc.Databricks/Repo":                   {"path"},
-	"LibreDsc.Databricks/Secret":                 {"key", "scope"},
-	"LibreDsc.Databricks/SecretScope":            {"scope"},
-	"LibreDsc.Databricks/SecretAcl":              {"principal", "scope"},
-	"LibreDsc.Databricks/SqlWarehouse":           {},
-	"LibreDsc.Databricks/SqlWarehousePermission": {},
-	"LibreDsc.Databricks/WorkspaceConf":          {"key"},
-	"LibreDsc.Databricks/WorkspaceSetting":       {"setting_name"},
+	"LibreDsc.Databricks/User":                    {"user_name"},
+	"LibreDsc.Databricks/AccountUser":             {"user_name"},
+	"LibreDsc.Databricks/Group":                   {}, // id OR display_name identifies a group; neither is unconditionally required
+	"LibreDsc.Databricks/AccountGroup":            {}, // id OR display_name identifies an account group; neither is unconditionally required
+	"LibreDsc.Databricks/ServicePrincipal":        {"display_name"},
+	"LibreDsc.Databricks/Catalog":                 {"name"},
+	"LibreDsc.Databricks/Schema":                  {"catalog_name", "name"},
+	"LibreDsc.Databricks/Volume":                  {"catalog_name", "name", "schema_name"},
+	"LibreDsc.Databricks/StorageCredential":       {"name"},
+	"LibreDsc.Databricks/ServiceCredential":       {"name"},
+	"LibreDsc.Databricks/ExternalLocation":        {"name"},
+	"LibreDsc.Databricks/Connection":              {"name"},
+	"LibreDsc.Databricks/Grant":                   {"full_name", "principal", "securable_type"},
+	"LibreDsc.Databricks/Cluster":                 {},
+	"LibreDsc.Databricks/ClusterPolicy":           {},
+	"LibreDsc.Databricks/Repo":                    {"path"},
+	"LibreDsc.Databricks/Secret":                  {"key", "scope"},
+	"LibreDsc.Databricks/SecretScope":             {"scope"},
+	"LibreDsc.Databricks/SecretAcl":               {"principal", "scope"},
+	"LibreDsc.Databricks/SqlWarehouse":            {},
+	"LibreDsc.Databricks/SqlWarehousePermission":  {},
+	"LibreDsc.Databricks/WorkspaceConf":           {"key"},
+	"LibreDsc.Databricks/WorkspaceSetting":        {"setting_name"},
+	"LibreDsc.Databricks/AccountSetting":          {"setting_name"},
+	"LibreDsc.Databricks/WorkspaceAssignment":     {"workspace_id"},
+	"LibreDsc.Databricks/ClusterPolicyPermission": {}, // policy_id OR policy_name, plus one of three principals
 }
 
 // schemaDoc is the subset of the generated JSON Schema the tests assert on.

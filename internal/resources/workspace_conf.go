@@ -105,7 +105,26 @@ func (h *WorkspaceConfHandler) Set(ctx context.Context, desired WorkspaceConfSta
 		return desired, fmt.Errorf("failed to set configuration %q: %w", desired.Key, err)
 	}
 
-	return h.Get(ctx, desired)
+	state, err := readBackUntil(ctx,
+		func(ctx context.Context) (WorkspaceConfState, error) { return h.Get(ctx, desired) },
+		func(state WorkspaceConfState) bool { return strings.EqualFold(state.Value, desired.Value) })
+	if err != nil {
+		return state, err
+	}
+	return confStateAfterWrite(state, desired.Value), nil
+}
+
+// confStateAfterWrite returns the after-state of a write the API accepted.
+// The workspace-conf API can keep answering reads with the previous value for
+// up to a minute after a write, alternating between old and new, so a read
+// that still lags is replaced by the value that was written: reporting the
+// old value would make Set claim nothing changed, or that a value reverted.
+func confStateAfterWrite(read WorkspaceConfState, written string) WorkspaceConfState {
+	if !strings.EqualFold(read.Value, written) {
+		logInfof(MsgReadLagging, "WorkspaceConf", "key="+read.Key)
+		read.Value = written
+	}
+	return read
 }
 
 // SetWhatIf predicts the state Set would produce without applying the value.

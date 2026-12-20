@@ -256,6 +256,57 @@ function New-TestAccountUserName
     return "dsc-test-acctuser-$(Get-Random -Minimum 10000 -Maximum 99999)@example.com"
 }
 
+function New-TestAccountGroupName
+{
+    <#
+    .SYNOPSIS
+        Generates a unique display name for a test account group.
+    #>
+    return "dsc-test-acctgroup-$(Get-Random -Minimum 10000 -Maximum 99999)"
+}
+
+function Invoke-DatabricksAccountApi
+{
+    <#
+    .SYNOPSIS
+        Calls the Databricks account REST API using DATABRICKS_ACCOUNT_HOST,
+        DATABRICKS_ACCOUNT_ID and DATABRICKS_TOKEN.
+    .DESCRIPTION
+        Internal helper for account-level test fixtures that must not depend
+        on the DSC resources under test. Path is relative to
+        /api/2.0/accounts/{account_id}, for example '/scim/v2/Groups'. Throws
+        on HTTP errors.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [ValidateSet('GET', 'POST', 'PUT', 'PATCH', 'DELETE')]
+        [System.String]
+        $Method,
+
+        [Parameter(Mandatory)]
+        [System.String]
+        $Path,
+
+        [Parameter()]
+        [System.Collections.Hashtable]
+        $Body
+    )
+
+    $params = @{
+        Uri     = "$($env:DATABRICKS_ACCOUNT_HOST.TrimEnd('/'))/api/2.0/accounts/$($env:DATABRICKS_ACCOUNT_ID)$Path"
+        Method  = $Method
+        Headers = @{ Authorization = "Bearer $env:DATABRICKS_TOKEN" }
+    }
+    if ($Body)
+    {
+        $params.ContentType = 'application/json'
+        $params.Body = $Body | ConvertTo-Json -Depth 10 -Compress
+    }
+
+    return Invoke-RestMethod @params
+}
+
 function Invoke-DatabricksApi
 {
     <#

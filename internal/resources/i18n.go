@@ -29,6 +29,7 @@ var localizedMessages = map[string]string{
 	MsgPut:                     MsgPut,
 	MsgSkipping:                MsgSkipping,
 	MsgSettingUnset:            MsgSettingUnset,
+	MsgReadLagging:             MsgReadLagging,
 	MsgWhatIfCreate:            MsgWhatIfCreate,
 	MsgWhatIfUpdate:            MsgWhatIfUpdate,
 	MsgWhatIfPut:               MsgWhatIfPut,

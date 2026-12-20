@@ -72,7 +72,7 @@ func TestLocalizeEnglishPassThrough(t *testing.T) {
 func TestCatalogCompleteness(t *testing.T) {
 	allMessages := []string{
 		MsgLookup, MsgNotFound, MsgUpdate, MsgCreate, MsgDelete, MsgListAll,
-		MsgAlreadyExists, MsgPut, MsgSkipping, MsgSettingUnset,
+		MsgAlreadyExists, MsgPut, MsgSkipping, MsgSettingUnset, MsgReadLagging,
 		MsgWhatIfCreate, MsgWhatIfUpdate, MsgWhatIfPut,
 		MsgCreatingWorkspaceClient, MsgCreatingAccountClient,
 	}

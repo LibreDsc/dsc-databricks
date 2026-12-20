@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
@@ -37,7 +38,10 @@ func workspaceSettingConfig() dsc.ResourceConfig {
 type WorkspaceSettingHandler struct{}
 
 // settingKind selects which value message a setting uses in the Settings v2
-// API (GET/PATCH /api/2.1/settings/{name}).
+// API. The kinds, settingValue and buildSettingPatch are shared by the
+// workspace scope (GET/PATCH /api/2.1/settings/{name}, WorkspaceSetting) and
+// the account scope (GET/PATCH /api/2.1/accounts/{account_id}/settings/{name},
+// AccountSetting).
 type settingKind int
 
 const (
@@ -57,7 +61,8 @@ type settingDef struct {
 	kind    settingKind
 }
 
-// settingRegistry maps setting_name values to their Settings v2 definitions.
+// settingRegistry maps workspace setting_name values to their Settings v2
+// definitions. The account-scope twin is accountSettingRegistry.
 // The API names are the keys listed in the Databricks "Settings API keys
 // reference"; the workspace's own list is available from
 // GET /api/2.1/settings-metadata. default_warehouse_id,
@@ -82,10 +87,31 @@ var settingRegistry = map[string]settingDef{
 	"repo_allowlist_permission":              {apiName: "repo_allowlist_permission", kind: settingRepoAllowlistPermission},
 }
 
+// lookupSettingDef resolves a resource-facing setting_name in a registry. An
+// unknown name is an invalid-input error.
+func lookupSettingDef(registry map[string]settingDef, name string) (settingDef, error) {
+	def, ok := registry[name]
+	if !ok {
+		return settingDef{}, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "unsupported setting_name %q", name)
+	}
+	return def, nil
+}
+
+// settingNames returns the setting names of a registry in sorted order, so
+// export output is stable between runs.
+func settingNames(registry map[string]settingDef) []string {
+	names := make([]string, 0, len(registry))
+	for name := range registry {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
 // settingValue renders a Settings v2 value in the resource's string form. The
-// effective value (what the workspace enforces after defaults and overrides)
-// wins; the stored value is the fallback. The boolean result reports whether
-// any value was present.
+// effective value (what the workspace or account enforces after defaults and
+// overrides) wins; the stored value is the fallback. The boolean result
+// reports whether any value was present.
 func settingValue(s *settings.Setting) (string, bool) {
 	if s == nil {
 		return "", false
@@ -179,13 +205,10 @@ func settingDefaultState(name string) WorkspaceSettingState {
 	return state
 }
 
-// allSettingNames returns the list of supported setting names for export.
+// allSettingNames returns the list of supported workspace setting names for
+// export.
 func allSettingNames() []string {
-	names := make([]string, 0, len(settingRegistry))
-	for name := range settingRegistry {
-		names = append(names, name)
-	}
-	return names
+	return settingNames(settingRegistry)
 }
 
 func (h *WorkspaceSettingHandler) Get(ctx context.Context, in WorkspaceSettingState) (WorkspaceSettingState, error) {
@@ -193,9 +216,9 @@ func (h *WorkspaceSettingHandler) Get(ctx context.Context, in WorkspaceSettingSt
 		return in, err
 	}
 
-	def, ok := settingRegistry[in.SettingName]
-	if !ok {
-		return in, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "unsupported setting_name %q", in.SettingName)
+	def, err := lookupSettingDef(settingRegistry, in.SettingName)
+	if err != nil {
+		return in, err
 	}
 
 	w, err := workspaceClient(ctx, settings.NewClient)
@@ -230,9 +253,9 @@ func (h *WorkspaceSettingHandler) Set(ctx context.Context, desired WorkspaceSett
 		return desired, err
 	}
 
-	def, ok := settingRegistry[desired.SettingName]
-	if !ok {
-		return desired, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "unsupported setting_name %q", desired.SettingName)
+	def, err := lookupSettingDef(settingRegistry, desired.SettingName)
+	if err != nil {
+		return desired, err
 	}
 	patch, err := buildSettingPatch(desired.SettingName, def, desired.Value)
 	if err != nil {
@@ -252,7 +275,10 @@ func (h *WorkspaceSettingHandler) Set(ctx context.Context, desired WorkspaceSett
 		return desired, fmt.Errorf("failed to update setting %q: %w", desired.SettingName, err)
 	}
 
-	return h.Get(ctx, desired)
+	want, _ := settingValue(patch)
+	return readBackUntil(ctx,
+		func(ctx context.Context) (WorkspaceSettingState, error) { return h.Get(ctx, desired) },
+		func(state WorkspaceSettingState) bool { return state.Value == want })
 }
 
 // projectWorkspaceSettingUpdate returns the state Set would produce. The
@@ -275,9 +301,9 @@ func (h *WorkspaceSettingHandler) SetWhatIf(ctx context.Context, desired Workspa
 	); err != nil {
 		return desired, err
 	}
-	def, ok := settingRegistry[desired.SettingName]
-	if !ok {
-		return desired, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "unsupported setting_name %q", desired.SettingName)
+	def, err := lookupSettingDef(settingRegistry, desired.SettingName)
+	if err != nil {
+		return desired, err
 	}
 	if _, err := buildSettingPatch(desired.SettingName, def, desired.Value); err != nil {
 		return desired, dsc.NewExitCodeErrorf(dsc.ExitInvalidInput, "%v", err)

@@ -46,11 +46,12 @@ build.ps1                       # Build + manifest generation into output/
 ```
 
 **Available resources** (all prefixed `LibreDsc.Databricks/`, PascalCase
-after the slash): User, AccountUser, Group, ServicePrincipal, Catalog,
-Schema, Volume, StorageCredential, ServiceCredential, ExternalLocation,
-Connection, Grant, Cluster, ClusterPolicy, Repo, Secret, SecretScope,
-SecretAcl, SqlWarehouse, SqlWarehousePermission, WorkspaceConf,
-WorkspaceSetting.
+after the slash): User, AccountUser, Group, AccountGroup, ServicePrincipal,
+Catalog, Schema, Volume, StorageCredential, ServiceCredential,
+ExternalLocation, Connection, Grant, Cluster, ClusterPolicy,
+ClusterPolicyPermission, Repo, Secret, SecretScope, SecretAcl, SqlWarehouse,
+SqlWarehousePermission, WorkspaceConf, WorkspaceSetting, AccountSetting,
+WorkspaceAssignment.
 
 ## Architecture
 
@@ -240,8 +241,9 @@ helpers and projections → update `NEXT_CHANGELOG.md`.
 
 **Default: do NOT implement Test.** With no `Testable` implementation the
 manifest omits `test` and the DSC engine synthesizes it from Get (this is
-desired for: Cluster, ClusterPolicy, Repo, SqlWarehouse,
-SqlWarehousePermission, Secret, WorkspaceConf, WorkspaceSetting).
+desired for: Cluster, ClusterPolicy, ClusterPolicyPermission, Repo,
+SqlWarehouse, SqlWarehousePermission, Secret, WorkspaceConf,
+WorkspaceSetting, AccountSetting).
 
 Implement `Testable` only when one of these applies:
 
@@ -261,8 +263,9 @@ Implement `Testable` only when one of these applies:
 - **Side-effect validation** — compliance depends on runtime checks beyond
   property comparison (health checks, expiry, etc.).
 
-Resources with a custom Test: User, AccountUser, Group, ServicePrincipal,
-Catalog, StorageCredential, ServiceCredential (both: server-computed nested
+Resources with a custom Test: User, AccountUser, Group, AccountGroup
+(members and roles compared as sets of their values), WorkspaceAssignment
+(order-insensitive permission set), ServicePrincipal, Catalog, StorageCredential, ServiceCredential (both: server-computed nested
 `credential_id` and write-only `client_secret`/`skip_validation` need
 normalization before comparison), Grant (order-insensitive privilege set
 comparison), SecretScope, SecretAcl.

@@ -18,6 +18,7 @@ const (
 	MsgPut           = "%s: setting %s"
 	MsgSkipping      = "%s: skipping %s: %s"
 	MsgSettingUnset  = "%s: %s has never been written; using its server-side default"
+	MsgReadLagging   = "%s: reads of %s still return the previous value; reporting the value that was written"
 )
 
 // What-if messages: emitted by SetWhatIf instead of the mutating message.

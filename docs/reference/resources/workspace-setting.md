@@ -80,6 +80,7 @@ dsc resource set -r LibreDsc.Databricks/WorkspaceSetting --input (Get-Content .\
 ## See also
 
 - [WorkspaceConf][01]
+- [AccountSetting][04]
 - [Command line][02]
 - [Exit codes][03]
 
@@ -87,3 +88,4 @@ dsc resource set -r LibreDsc.Databricks/WorkspaceSetting --input (Get-Content .\
 [01]: workspace-conf.md
 [02]: ../cli.md
 [03]: ../exit-codes.md
+[04]: account-setting.md
