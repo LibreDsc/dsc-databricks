@@ -265,7 +265,8 @@ Implement `Testable` only when one of these applies:
 
 Resources with a custom Test: User, AccountUser, Group, AccountGroup
 (members and roles compared as sets of their values), WorkspaceAssignment
-(order-insensitive permission set), ServicePrincipal, Catalog, StorageCredential, ServiceCredential (both: server-computed nested
+(order-insensitive permission set), ServicePrincipal, Catalog,
+StorageCredential,ServiceCredential (both: server-computed nested
 `credential_id` and write-only `client_secret`/`skip_validation` need
 normalization before comparison), Grant (order-insensitive privilege set
 comparison), SecretScope, SecretAcl.

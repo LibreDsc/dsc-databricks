@@ -19,7 +19,8 @@
   `port_fwd_serverless_enabled`, and `restrict_workspace_admins`. It uses
   the account client (`DATABRICKS_ACCOUNT_HOST`, with the account ID from
   `DATABRICKS_ACCOUNT_ID` or the profile).
-- New resource `LibreDsc.Databricks/WorkspaceAssignment`, an account-level resource
+- New resource `LibreDsc.Databricks/WorkspaceAssignment`, an account-level
+  resource
   that assigns an account user, group, or service principal to a workspace
   with the `USER` or `ADMIN` permission level. The principal is identified
   by `principal_id`, `user_name`, `group_name`, or `service_principal_name`
