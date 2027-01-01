@@ -1,0 +1,9 @@
+{
+  // Rules live in .markdownlint.jsonc. The changelogs are not linted: their
+  // text becomes the GitHub release notes, which render every line break, so
+  // each entry stays on one line regardless of length.
+  "ignores": [
+    "CHANGELOG.md",
+    "NEXT_CHANGELOG.md"
+  ]
+}
