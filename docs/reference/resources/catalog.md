@@ -60,8 +60,8 @@ The resource implements a native `test`. A catalog declared with
 removes the catalog with force semantics: contained schemas and objects are
 removed with it.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the catalog with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the catalog with
 `_exist: false`, reports the catalog it would remove and removes nothing.
 
 `export` names each instance after its catalog and returns every catalog the
@@ -81,9 +81,7 @@ Create a catalog with a managed storage root:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/Catalog --input (Get-Content .\catalog.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -97,3 +95,5 @@ dsc resource set -r LibreDsc.Databricks/Catalog --input (Get-Content .\catalog.j
 [02]: schema.md
 [03]: grant.md
 [04]: ../exit-codes.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

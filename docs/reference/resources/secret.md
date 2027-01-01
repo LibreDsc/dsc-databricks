@@ -49,8 +49,8 @@ tell whether the secret exists. Because the value is never returned, it
 cannot be compared, so the resource tells DSC not to gate `set` on that test
 (`implementsPretest`): a `set` writes the value on every run.
 
-`dsc resource delete --what-if` reports the secret that would be removed
-without removing it.
+[dsc resource delete][25] with `--what-if` reports the secret that would be
+removed without removing it.
 
 `export` lists the keys of every scope the caller can read and names each
 instance `<scope>/<key>`. With DSC 3.3 or later, input given to `export`
@@ -78,9 +78,7 @@ resources:
       string_value: "[secret('DatabricksApiToken')]"
 ```
 
-```powershell
-dsc config set -f .\secret.dsc.config.yaml
-```
+Apply the document with [dsc config set][31].
 
 The same with a `secureString` parameter, passed straight to the property:
 
@@ -108,3 +106,5 @@ resources:
 [01]: secret-scope.md
 [02]: ../../tutorials/manage-secrets-with-a-configuration.md
 [03]: secret-acl.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

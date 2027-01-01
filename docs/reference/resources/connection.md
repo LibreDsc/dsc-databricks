@@ -69,8 +69,8 @@ No native `test`. The DSC engine synthesizes it from `get`. Because secret
 options come back redacted, expect persistent drift on connections whose
 `options` include a credential.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the connection with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the connection with
 `_exist: false`, reports the connection it would remove and removes nothing.
 
 `export` names each instance after its connection and returns every connection
@@ -96,9 +96,7 @@ Create a connection to a PostgreSQL server:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/Connection --input (Get-Content .\connection.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -110,3 +108,5 @@ dsc resource set -r LibreDsc.Databricks/Connection --input (Get-Content .\connec
 [01]: service-credential.md
 [02]: grant.md
 [03]: ../../how-to/export-resources.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

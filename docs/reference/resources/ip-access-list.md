@@ -61,8 +61,8 @@ addresses does not count as drift. It also settles `_exist: false`: a list
 that is declared absent and does not exist is in the desired state, and one
 that still exists reports `_exist` as the differing property.
 
-`dsc resource delete --what-if` reports the list that would be removed
-without removing it.
+[dsc resource delete][25] with `--what-if` reports the list that would be
+removed without removing it.
 
 `export` names each instance after its `label`, or its `list_id` when it has
 none. With DSC 3.3 or later, input given to `export` filters the result, and
@@ -94,10 +94,8 @@ resources:
       enabled: false
 ```
 
-```powershell
-dsc config set -w -f .\ip-access-list.dsc.config.yaml
-dsc config set -f .\ip-access-list.dsc.config.yaml
-```
+Preview the document with [dsc config set][31] and `--what-if`, then run the
+command again without that option to apply it.
 
 ## See also
 
@@ -107,3 +105,5 @@ dsc config set -f .\ip-access-list.dsc.config.yaml
 <!-- Link references -->
 [01]: ../../how-to/preview-changes-with-what-if.md
 [02]: workspace-conf.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

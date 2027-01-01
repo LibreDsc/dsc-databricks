@@ -71,8 +71,8 @@ DSC engine synthesizes `test` from `get`. See
 
 `setWhatIf`
 :   Predicts the outcome of `set` without changing anything. Invoked by the
-    DSC engine through `dsc config set --what-if`. Requires DSC v3.2 or
-    later.
+    DSC engine through [dsc config set][04] with `--what-if`. Requires DSC
+    v3.2 or later.
 
 ## Manifest discovery
 
@@ -91,6 +91,7 @@ satisfies both at once. See [Environment variables][02] and
 [01]: ../explanation/about-microsoft-dsc-resources.md
 [02]: environment-variables.md
 [03]: ../getting-started/index.md
+[04]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md
 [10]: resources/catalog.md
 [11]: resources/schema.md
 [12]: resources/cluster.md

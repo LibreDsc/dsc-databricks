@@ -51,8 +51,8 @@ a securable that a configuration document has yet to create; `set` itself
 fails when the securable does not exist. A securable whose bindings the
 caller may not read is an error.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the binding with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the binding with
 `_exist: false`, reports the binding it would remove and removes nothing.
 
 `export` covers the catalogs, external locations, storage credentials, and
@@ -95,9 +95,7 @@ resources:
       binding_type: BINDING_TYPE_READ_ONLY
 ```
 
-```powershell
-dsc config set -f .\binding.dsc.config.yaml
-```
+Apply the document with [dsc config set][31].
 
 ## See also
 
@@ -111,3 +109,5 @@ dsc config set -f .\binding.dsc.config.yaml
 [02]: external-location.md
 [03]: storage-credential.md
 [04]: service-credential.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

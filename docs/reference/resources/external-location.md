@@ -55,8 +55,8 @@ so specifying it produces reported drift on `test`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the location with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the location with
 `_exist: false`, reports the location it would remove and removes nothing.
 
 `export` names each instance after its location and returns every external
@@ -78,9 +78,7 @@ Register a container as an external location:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/ExternalLocation --input (Get-Content .\location.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -92,3 +90,5 @@ dsc resource set -r LibreDsc.Databricks/ExternalLocation --input (Get-Content .\
 [01]: storage-credential.md
 [02]: catalog.md
 [03]: ../../explanation/about-unity-catalog-dependencies.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

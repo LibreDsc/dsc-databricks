@@ -48,17 +48,21 @@ SCIM complex values carry server-populated fields that literal comparison
 would report as drift. An account user declared with `_exist: false` is in
 the desired state when it does not exist.
 
-`delete` supports what-if natively. `dsc resource delete --what-if`, and
-`dsc config set --what-if` for an instance with `_exist: false`, report the
-account user that would be deleted and change nothing.
+`delete` supports what-if natively. [dsc resource delete][25] with `--what-if`,
+and [dsc config set][31] with `--what-if` for an instance with `_exist: false`,
+report the account user that would be deleted and change nothing.
 
 `export` names each exported instance after its `user_name`. To export a
 subset, pass the properties to match as input. The DSC engine filters the
 result: it compares strings case-insensitively, and `*` matches any run of
 characters. Filtering needs DSC 3.3 or later.
 
-```powershell
-dsc resource export -r LibreDsc.Databricks/AccountUser --input '{"user_name": "*@example.com"}'
+For example, pass this as `--input` to [dsc resource export][26]:
+
+```json
+{
+  "user_name": "*@example.com"
+}
 ```
 
 ## Example
@@ -75,8 +79,9 @@ Create an account user:
 
 ```powershell
 $env:DATABRICKS_ACCOUNT_HOST = 'https://accounts.azuredatabricks.net'
-dsc resource set -r LibreDsc.Databricks/AccountUser --input (Get-Content .\account-user.json -Raw)
 ```
+
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -88,3 +93,7 @@ dsc resource set -r LibreDsc.Databricks/AccountUser --input (Get-Content .\accou
 [01]: user.md
 [02]: ../environment-variables.md
 [03]: ../../how-to/authenticate.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[26]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/export.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

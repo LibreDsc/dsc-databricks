@@ -48,8 +48,8 @@ privileges on the securable.
 or the securable does not exist. A securable whose grants the caller may
 not read is an error.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the grant with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the grant with
 `_exist: false`, reports the privileges it would revoke and revokes nothing.
 
 `export` names each instance by securable type, securable name, and principal,
@@ -76,9 +76,7 @@ Grant catalog usage and schema creation to a group:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/Grant --input (Get-Content .\grant.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -90,3 +88,5 @@ dsc resource set -r LibreDsc.Databricks/Grant --input (Get-Content .\grant.json 
 [01]: catalog.md
 [02]: ../../explanation/about-unity-catalog-dependencies.md
 [03]: ../../how-to/export-resources.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

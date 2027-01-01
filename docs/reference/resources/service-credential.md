@@ -84,8 +84,8 @@ before comparing, so a configuration that specifies them still converges.
 A credential declared with `_exist: false` is in the desired state when it
 does not exist.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the credential with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the credential with
 `_exist: false`, reports the credential it would remove and removes nothing.
 
 `export` names each instance after its credential and returns every credential
@@ -108,9 +108,7 @@ Create a service credential backed by an access connector:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/ServiceCredential --input (Get-Content .\credential.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -122,3 +120,5 @@ dsc resource set -r LibreDsc.Databricks/ServiceCredential --input (Get-Content .
 [01]: storage-credential.md
 [02]: connection.md
 [03]: ../../explanation/about-unity-catalog-dependencies.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

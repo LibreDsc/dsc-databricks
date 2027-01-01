@@ -81,10 +81,10 @@ The DSC engine synthesizes `test` from `get`. `state` and `state_message`
 change over time and are never part of desired state.
 
 `deleteWhatIf` predicts a delete without performing it: run
-`dsc resource delete --what-if`, or `dsc config set --what-if` with
-`_exist: false`. It reports whether the cluster would be terminated first,
-and that it is then removed permanently. It reports nothing when the cluster
-does not exist.
+[dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
+`--what-if` and `_exist: false`. It reports whether the cluster would be
+terminated first, and that it is then removed permanently. It reports nothing
+when the cluster does not exist.
 
 `export` returns every cluster. Each exported instance is named after its
 `cluster_name`, or its `cluster_id` when it has no name; a repeated name gets
@@ -92,8 +92,12 @@ a number, as in `etl (2)`. Input for `export` filters the result on DSC 3.3
 or later: DSC compares it with each cluster, ignoring case and with `*` as a
 wildcard.
 
-```powershell
-dsc resource export -r LibreDsc.Databricks/Cluster --input '{"cluster_name":"etl-*"}'
+For example, pass this as `--input` to [dsc resource export][26]:
+
+```json
+{
+  "cluster_name": "etl-*"
+}
 ```
 
 ## Example
@@ -114,9 +118,7 @@ Create an autoscaling Photon cluster on next-generation compute:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/Cluster --input (Get-Content .\cluster.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -126,3 +128,7 @@ dsc resource set -r LibreDsc.Databricks/Cluster --input (Get-Content .\cluster.j
 <!-- Link references -->
 [01]: ../exit-codes.md
 [02]: ../../how-to/export-resources.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[26]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/export.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

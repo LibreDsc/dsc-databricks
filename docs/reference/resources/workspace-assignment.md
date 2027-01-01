@@ -107,9 +107,9 @@ permissions in a different order, or listed twice, are in the desired state.
 An assignment declared with `_exist: false` is in the desired state when the
 principal holds no permission on the workspace.
 
-`delete` supports what-if natively. `dsc resource delete --what-if`, and
-`dsc config set --what-if` for an instance with `_exist: false`, report the
-assignment that would be removed and change nothing.
+`delete` supports what-if natively. [dsc resource delete][25] with `--what-if`,
+and [dsc config set][31] with `--what-if` for an instance with `_exist: false`,
+report the assignment that would be removed and change nothing.
 
 `setWhatIf` predicts the assignment for a name that is not in the account
 yet, with an empty `principal_id`, so a configuration document that creates
@@ -129,22 +129,30 @@ Without `workspace_id` it returns nothing, and says so at the `INFO` trace
 level, because listing every workspace of the account is a different API
 with its own permissions.
 
-```powershell
-dsc resource export -r LibreDsc.Databricks/WorkspaceAssignment --input '{"workspace_id": 1234567890123456}'
+For example, pass this as `--input` to [dsc resource export][26]:
+
+```json
+{
+  "workspace_id": 1234567890123456
+}
 ```
 
 Each exported instance is named `<workspace_id>/<principal>`, with the
 principal's name when it has one and its `principal_id` otherwise.
 
-Any other property in the export input narrows the result. The resource
-filters the assignments itself, the way the DSC engine filters an export:
-every property has to match, strings compare case-insensitively, `*` matches
-any run of characters, and an assignment matches `permissions` when it holds
-every listed level. This returns the groups whose name starts with `data-`
-and that are workspace admins:
+Any other property in the export input narrows the result. The resource filters
+the assignments itself, the way the DSC engine filters an export: every
+property has to match, strings compare case-insensitively, `*` matches any run
+of characters, and an assignment matches `permissions` when it holds every
+listed level. This input returns the groups whose name starts with `data-` and
+that are workspace admins:
 
-```powershell
-dsc resource export -r LibreDsc.Databricks/WorkspaceAssignment --input '{"workspace_id": 1234567890123456, "group_name": "data-*", "permissions": ["ADMIN"]}'
+```json
+{
+  "workspace_id": 1234567890123456,
+  "group_name": "data-*",
+  "permissions": ["ADMIN"]
+}
 ```
 
 ## Example
@@ -161,8 +169,9 @@ Give an account group access to a workspace:
 
 ```powershell
 $env:DATABRICKS_ACCOUNT_HOST = 'https://accounts.azuredatabricks.net'
-dsc resource set -r LibreDsc.Databricks/WorkspaceAssignment --input (Get-Content .\assignment.json -Raw)
 ```
+
+Pass the instance as `--input` to [dsc resource set][23].
 
 Make a service principal a workspace admin, identified by its application
 ID:
@@ -189,3 +198,7 @@ ID:
 [03]: ../environment-variables.md
 [04]: ../../how-to/export-resources.md
 [05]: https://learn.microsoft.com/azure/databricks/security/auth/system-group-entitlements-migration
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[26]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/export.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

@@ -33,8 +33,8 @@ scope that is declared absent and does not exist is in the desired state,
 and one that still exists reports `_exist` as the differing property.
 
 Deleting a scope removes the secrets and ACLs stored within it.
-`dsc resource delete --what-if` reports the scope that would be removed
-without removing it.
+[dsc resource delete][25] with `--what-if` reports the scope that would be
+removed without removing it.
 
 `export` names each instance after its scope. With DSC 3.3 or later, input
 given to `export` filters the result, and `*` works as a wildcard:
@@ -50,9 +50,7 @@ Create a secret scope:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/SecretScope --input '{"scope":"deployment-credentials"}'
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -68,3 +66,5 @@ dsc resource set -r LibreDsc.Databricks/SecretScope --input '{"scope":"deploymen
 [03]: ../exit-codes.md
 [04]: secret.md
 [05]: secret-acl.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

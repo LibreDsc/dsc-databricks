@@ -66,9 +66,10 @@ policy and grants the permission can be previewed as a whole. `set` itself
 fails when the policy does not exist.
 
 `deleteWhatIf` predicts a delete without performing it: run
-`dsc resource delete --what-if`, or `dsc config set --what-if` with
-`_exist: false`. It reports that the principal's entry would be removed, and
-nothing when the principal holds no direct permission on the policy.
+[dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
+`--what-if` and `_exist: false`. It reports that the principal's entry would be
+removed, and nothing when the principal holds no direct permission on the
+policy.
 
 ## Example
 
@@ -95,9 +96,7 @@ resources:
       permission_level: CAN_USE
 ```
 
-```powershell
-dsc config set -f .\policy.dsc.config.yaml
-```
+Apply the document with [dsc config set][31].
 
 ## See also
 
@@ -109,3 +108,5 @@ dsc config set -f .\policy.dsc.config.yaml
 [01]: cluster-policy.md
 [02]: group.md
 [03]: service-principal.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

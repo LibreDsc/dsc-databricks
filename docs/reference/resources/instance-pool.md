@@ -63,9 +63,9 @@ A pool is reported as absent only when Databricks says it does not exist.
 Any other failure to read it, such as missing permission, is an error.
 
 `deleteWhatIf` predicts a delete without performing it: run
-`dsc resource delete --what-if`, or `dsc config set --what-if` with
-`_exist: false`. It reports that the pool would be removed, and nothing when
-the pool does not exist.
+[dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
+`--what-if` and `_exist: false`. It reports that the pool would be removed, and
+nothing when the pool does not exist.
 
 `export` returns every pool. Each exported instance is named after its
 `instance_pool_name`. Input for `export` filters the result on DSC 3.3 or
@@ -97,9 +97,7 @@ resources:
         team: data-engineering
 ```
 
-```powershell
-dsc config set -f .\pool.dsc.config.yaml
-```
+Apply the document with [dsc config set][31].
 
 ## See also
 
@@ -109,3 +107,5 @@ dsc config set -f .\pool.dsc.config.yaml
 <!-- Link references -->
 [01]: cluster.md
 [02]: cluster-policy.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

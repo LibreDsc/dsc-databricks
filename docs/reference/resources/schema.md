@@ -54,8 +54,8 @@ them.
 The DSC engine synthesizes `test` from `get`. Delete removes the schema with
 force semantics: contained objects are removed with it.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the schema with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the schema with
 `_exist: false`, reports the schema it would remove and removes nothing.
 
 `export` names each instance `catalog_name.name` and enumerates the schemas of
@@ -77,9 +77,7 @@ Create a schema with a comment:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/Schema --input (Get-Content .\schema.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -93,3 +91,5 @@ dsc resource set -r LibreDsc.Databricks/Schema --input (Get-Content .\schema.jso
 [02]: grant.md
 [03]: ../../explanation/about-unity-catalog-dependencies.md
 [04]: ../exit-codes.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

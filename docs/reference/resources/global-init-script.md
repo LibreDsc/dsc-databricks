@@ -56,9 +56,9 @@ A script is reported as absent only when Databricks says it does not exist.
 Any other failure to read it, such as missing permission, is an error.
 
 `deleteWhatIf` predicts a delete without performing it: run
-`dsc resource delete --what-if`, or `dsc config set --what-if` with
-`_exist: false`. It reports that the script would be removed, and nothing
-when the script does not exist.
+[dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
+`--what-if` and `_exist: false`. It reports that the script would be removed,
+and nothing when the script does not exist.
 
 `export` lists the metadata of every script without the `script` content,
 because the list API does not return it. Use `get` for the content of one
@@ -88,9 +88,7 @@ resources:
       position: 0
 ```
 
-```powershell
-dsc config set -f .\init-script.dsc.config.yaml
-```
+Apply the document with [dsc config set][31].
 
 ## See also
 
@@ -100,3 +98,5 @@ dsc config set -f .\init-script.dsc.config.yaml
 <!-- Link references -->
 [01]: cluster.md
 [02]: workspace-conf.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

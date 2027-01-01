@@ -58,8 +58,12 @@ To export a subset, pass the properties to match as input. The DSC engine
 filters the result: it compares strings case-insensitively, and `*` matches
 any run of characters. Filtering needs DSC 3.3 or later.
 
-```powershell
-dsc resource export -r LibreDsc.Databricks/AccountGroup --input '{"display_name": "data-*"}'
+For example, pass this as `--input` to [dsc resource export][26]:
+
+```json
+{
+  "display_name": "data-*"
+}
 ```
 
 ## Capabilities
@@ -74,9 +78,9 @@ members, whatever their order. A property that the desired state leaves out
 is not compared. A group declared with `_exist: false` is in the desired
 state when it does not exist.
 
-`delete` supports what-if natively. `dsc resource delete --what-if`, and
-`dsc config set --what-if` for an instance with `_exist: false`, report the
-account group that would be deleted and change nothing.
+`delete` supports what-if natively. [dsc resource delete][25] with `--what-if`,
+and [dsc config set][31] with `--what-if` for an instance with `_exist: false`,
+report the account group that would be deleted and change nothing.
 
 ## Example
 
@@ -91,8 +95,9 @@ Create an account group with two members:
 
 ```powershell
 $env:DATABRICKS_ACCOUNT_HOST = 'https://accounts.azuredatabricks.net'
-dsc resource set -r LibreDsc.Databricks/AccountGroup --input (Get-Content .\account-group.json -Raw)
 ```
+
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -108,3 +113,7 @@ dsc resource set -r LibreDsc.Databricks/AccountGroup --input (Get-Content .\acco
 [03]: grant.md
 [04]: ../environment-variables.md
 [05]: ../../how-to/authenticate.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[26]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/export.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

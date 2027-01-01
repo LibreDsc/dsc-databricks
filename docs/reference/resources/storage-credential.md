@@ -81,8 +81,8 @@ still converges. A credential declared with `_exist: false` is in the
 desired state when it does not exist. Delete removes the credential with
 force semantics.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the credential with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the credential with
 `_exist: false`, reports the credential it would remove and removes nothing.
 
 `export` names each instance after its credential and returns every storage
@@ -106,9 +106,7 @@ identity:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/StorageCredential --input (Get-Content .\credential.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 Create a credential for a service principal, taking the client secret from a
 secure parameter so that it never appears in the configuration document or
@@ -130,9 +128,9 @@ resources:
         client_secret: "[parameters('clientSecret')]"
 ```
 
-```powershell
-dsc config --parameters-file .\credential.parameters.yaml set -f .\credential.dsc.config.yaml
-```
+Apply the document with [dsc config set][31]. Pass the parameter file through
+the `--parameters-file` option of [dsc config][30], which goes before the `set`
+subcommand.
 
 ## See also
 
@@ -144,3 +142,7 @@ dsc config --parameters-file .\credential.parameters.yaml set -f .\credential.ds
 [01]: ../../explanation/about-unity-catalog-dependencies.md
 [02]: catalog.md
 [03]: ../exit-codes.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[30]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/index.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

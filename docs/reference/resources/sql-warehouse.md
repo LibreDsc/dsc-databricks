@@ -59,8 +59,9 @@ error.
 
 `delete` stops a warehouse that is running, starting or stopping before it
 removes it. `deleteWhatIf` predicts that without performing it: run
-`dsc resource delete --what-if`, or `dsc config set --what-if` with
-`_exist: false`. It reports nothing when the warehouse does not exist.
+[dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
+`--what-if` and `_exist: false`. It reports nothing when the warehouse does not
+exist.
 
 `export` returns every warehouse. Each exported instance is named after the
 warehouse `name`. Input for `export` filters the result on DSC 3.3 or later:
@@ -83,9 +84,7 @@ Create an autoscaling serverless warehouse:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/SqlWarehouse --input (Get-Content .\warehouse.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -97,3 +96,6 @@ dsc resource set -r LibreDsc.Databricks/SqlWarehouse --input (Get-Content .\ware
 [01]: sql-warehouse-permission.md
 [02]: cluster.md
 [03]: ../../how-to/export-resources.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md
