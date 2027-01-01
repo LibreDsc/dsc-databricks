@@ -164,3 +164,47 @@ jobs:
             --urls "$x64|x64" "$arm64|arm64" `
             --submit `
             --token $env:WINGET_TOKEN
+
+  homebrew:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # GITHUB_TOKEN can only write to this repository. HOMEBREW_TAP_TOKEN is a
+      # fine-grained token with read and write access to the contents of the tap.
+      - name: Checkout Homebrew tap
+        uses: actions/checkout@v4
+        with:
+          repository: LibreDsc/homebrew-dsc
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-dsc
+
+      - name: Update formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          SUMS="${RUNNER_TEMP}/SHA256SUMS"
+          gh release download "${GITHUB_REF_NAME}" \
+            --pattern "dsc_databricks_${VERSION}_SHA256SUMS" \
+            --output "${SUMS}"
+
+          mkdir -p homebrew-dsc/Formula
+          bash scripts/homebrew/render-formula.sh "${VERSION}" "${SUMS}" \
+            > homebrew-dsc/Formula/dsc-databricks.rb
+
+          cd homebrew-dsc
+          git add Formula/dsc-databricks.rb
+          if git diff --cached --quiet; then
+            echo "The formula is already at ${VERSION}."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "dsc-databricks ${VERSION}"
+          git push

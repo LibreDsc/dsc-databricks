@@ -104,6 +104,11 @@ Nothing happened, and `changedProperties` is empty. That is idempotence. You
 describe the end state, and applying it twice costs you nothing the second
 time.
 
+[![The first set creates dsc-tutorial. The second starts with the same
+state and reports no changes.][two-runs]][two-runs]
+
+[two-runs]: ../images/secret-scope-two-runs.webp
+
 ## Step 4: Delete it
 
 `delete` removes the instance:

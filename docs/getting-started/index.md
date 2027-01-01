@@ -20,6 +20,9 @@ So install both. `dsc-databricks` implements resources, not the engine that
 drives them — see [What the fork keeps and drops][05] for where that line
 sits.
 
+To install both on a build agent, see
+[How to install dsc-databricks in a CI/CD pipeline][07].
+
 ## Step 1: Install the Microsoft DSC engine
 
 Install the engine, version 3.2 or later, with the `PSDSC` module:
@@ -48,9 +51,9 @@ dsc 3.3.0-preview.4
 ## Step 2: Install Databricks DSC CLI
 
 `dsc-databricks` is a CLI utility available on Windows, Linux, and
-macOS on both `amd64` and `arm64`. Windows users can easily install
-it using `winget.exe`. For the other operationg systems, it can be taken
-from an archive from the [releases page][00].
+macOS on both `amd64` and `arm64`. Install it with winget on Windows or
+with [Homebrew][06] on macOS and Linux, or take the archive for your
+platform from the [releases page][00].
 
 === "winget (Windows)"
 
@@ -64,6 +67,23 @@ from an archive from the [releases page][00].
     dsc-databricks --version
     ```
 
+=== "Homebrew (macOS and Linux)"
+
+    ```bash
+    brew install LibreDsc/dsc/dsc-databricks
+    ```
+
+    Homebrew places the executable on your `PATH` and generates the
+    resource manifests in `$(brew --prefix)/share/dsc-databricks`. Add that
+    folder to your `PATH` in your shell profile:
+
+    ```bash
+    export PATH="$PATH:$(brew --prefix)/share/dsc-databricks"
+    ```
+
+    Then skip steps 3 and 4 and continue with step 5. `brew upgrade`
+    regenerates the manifests together with the executable.
+
 === "Manual (all platforms)"
 
     Download the archive for your platform and extract it, for example to
@@ -73,7 +93,14 @@ from an archive from the [releases page][00].
     Add the directory to your `PATH`, or call the executable by its full
     path in the next step.
 
+[![Which installation methods need manifest generation and when to set
+DSC_RESOURCE_PATH][discovery]][discovery]
+
+[discovery]: ../images/manifest-discovery.webp
+
 ## Step 3: Generate the resource manifests
+
+Skip this step if you installed with Homebrew, which already did this.
 
 The engine discovers resources from manifest files, not from the executable.
 `dsc-databricks` writes those manifests itself, one per resource type:
@@ -175,3 +202,5 @@ supported methods are covered in
 [03]: ../reference/index.md
 [04]: ../explanation/about-the-databricks-cli-fork.md
 [05]: ../explanation/what-the-fork-keeps-and-drops.md
+[06]: https://brew.sh
+[07]: ../how-to/install-in-a-pipeline.md

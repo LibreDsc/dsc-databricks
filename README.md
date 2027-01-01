@@ -13,12 +13,18 @@ On Windows, install with winget:
 winget install --exact --id LibreDsc.DscDatabricks
 ```
 
-On other platforms, download the archive for your platform from the
-[releases page][00], extract it, and add the directory to the PATH
-environment variable.
+On macOS and Linux, install with [Homebrew][06]:
 
-Either way the DSC engine still needs the resource manifests, which the
-binary writes itself:
+```bash
+brew install LibreDsc/dsc/dsc-databricks
+```
+
+Or download the archive for your platform from the [releases page][00],
+extract it, and add the directory to the PATH environment variable.
+
+The DSC engine also needs the resource manifests. Homebrew installs them and
+prints the folder to add to your PATH. After any other install, let the
+binary write them:
 
 ```powershell
 dsc-databricks manifest --out-dir C:\dsc-resources\databricks
@@ -57,3 +63,4 @@ The documentation can be found on the
 [03]: https://libredsc.github.io/dsc-databricks/
 [04]: https://libredsc.github.io/dsc-databricks/tutorials/basic-usage-dsc-databricks/
 [05]: https://libredsc.github.io/dsc-databricks/getting-started/
+[06]: https://brew.sh

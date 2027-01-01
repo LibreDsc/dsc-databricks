@@ -100,6 +100,7 @@ nav:
           - Authenticate to Databricks: how-to/authenticate.md
           - Preview changes with what-if: how-to/preview-changes-with-what-if.md
           - Export existing resources: how-to/export-resources.md
+          - Install in a CI/CD pipeline: how-to/install-in-a-pipeline.md
       - Explanation:
           - explanation/index.md
           - Why dsc-databricks is a trimmed CLI: explanation/about-the-databricks-cli-fork.md
