@@ -73,6 +73,7 @@ func TestCatalogCompleteness(t *testing.T) {
 	allMessages := []string{
 		MsgLookup, MsgNotFound, MsgUpdate, MsgCreate, MsgDelete, MsgListAll,
 		MsgAlreadyExists, MsgPut, MsgSkipping, MsgSettingUnset, MsgReadLagging,
+		MsgNameLookupLagging, MsgNameLookupFailed,
 		MsgWhatIfCreate, MsgWhatIfUpdate, MsgWhatIfPut,
 		MsgWhatIfDelete, MsgWhatIfDeleteAbsent, MsgExportSkipped,
 		MsgAction, MsgWhatIfAction,
