@@ -16,8 +16,9 @@ theme:
   # The Zensical look: light header, underlined tabs, Inter and JetBrains Mono.
   variant: modern
   custom_dir: overrides
+  favicon: images/desired-state.svg
+  logo: images/desired-state.svg
   icon:
-    logo: lucide/database
     repo: fontawesome/brands/github
     edit: lucide/pencil
   palette:
