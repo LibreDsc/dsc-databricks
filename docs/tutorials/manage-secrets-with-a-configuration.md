@@ -45,6 +45,11 @@ resources:
 The [`dependsOn`][05] entries make the engine create the scope before the secret
 and the ACL that live in it.
 
+[![The api-token secret and the users group's READ permission both depend
+on the dsc-deployment scope, not on each other.][scope]][scope]
+
+[scope]: ../images/deployment-scope-dependencies.webp
+
 !!! danger "Do not commit a secret in plain text"
 
     `string_value: tutorial-secret-value` is acceptable for a throwaway

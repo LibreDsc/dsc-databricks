@@ -47,6 +47,11 @@ Presence is part of state, not a separate operation. Every state carries an
 removal by declaring `_exist: false`. The engine routes such declarations to
 the resource's `delete` operation.
 
+[![A false _exist value in get reports absence. In a configuration it
+requests removal only if the resource exists.][existence]][existence]
+
+[existence]: ../images/exist-state-vs-intent.webp
+
 The reason for this design is composability. Because absence is ordinary
 state, a single configuration document can create some instances and
 remove others in one apply, and a what-if can predict both.

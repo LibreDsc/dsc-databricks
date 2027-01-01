@@ -53,6 +53,11 @@ results:
   such as IDs, stay empty for instances that would be created.
 - `changedProperties` lists the properties that would change.
 
+[![The preview predicts that the engineering catalog will exist, but the
+catalog remains absent in the workspace.][preview]][preview]
+
+[preview]: ../images/engineering-catalog-what-if.webp
+
 ## Preview a deletion
 
 Set `_exist: false` on the instance to preview its removal:

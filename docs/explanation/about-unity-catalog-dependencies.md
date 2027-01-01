@@ -7,6 +7,11 @@ documents correctly and predict what a change will — and will not — do.
 
 ## The securable hierarchy
 
+[![A catalog can use an external location or default metastore storage.
+It contains a schema that holds the managed volume.][storage]][storage]
+
+[storage]: ../images/managed-volume-storage-paths.webp
+
 Unity Catalog objects form a dependency chain that mirrors how managed
 storage is authorized:
 
