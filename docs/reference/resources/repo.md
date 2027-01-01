@@ -55,8 +55,8 @@ exists at the path, or that the object there is not a Git folder. Any other
 failure, such as missing credentials or a path the caller may not read, is
 an error.
 
-`dsc resource delete --what-if` reports the Git folder that would be removed
-without removing it.
+[dsc resource delete][25] with `--what-if` reports the Git folder that would be
+removed without removing it.
 
 `export` walks the workspace tree and names each instance after its path.
 With DSC 3.3 or later, input given to `export` filters the result, and `*`
@@ -77,14 +77,15 @@ Link a repository and track its `main` branch:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/Repo --input (Get-Content .\repo.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 Switch the checked-out branch, supplying only the identifying path:
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/Repo --input '{"path":"/Repos/data-platform/pipelines","branch":"release"}'
+```json
+{
+  "path": "/Repos/data-platform/pipelines",
+  "branch": "release"
+}
 ```
 
 ## See also
@@ -97,3 +98,5 @@ dsc resource set -r LibreDsc.Databricks/Repo --input '{"path":"/Repos/data-platf
 [01]: ../cli.md
 [02]: ../../how-to/export-resources.md
 [03]: ../exit-codes.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

@@ -91,11 +91,11 @@ back as an explicit empty string rather than being absent.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 
-A setting always exists on an account, so there is nothing to remove:
-`delete` is a no-op that succeeds without changing anything, and
-`dsc resource delete --what-if` accordingly predicts no change. To undo a
-change, `set` the setting back to the value you want rather than declaring
-`_exist: false`.
+A setting always exists on an account, so there is nothing to remove: `delete`
+is a no-op that succeeds without changing anything, and
+[dsc resource delete][25] with `--what-if` accordingly predicts no change. To
+undo a change, `set` the setting back to the value you want rather than
+declaring `_exist: false`.
 
 `export` returns every supported setting the caller is allowed to read and
 names each instance after its `setting_name`. A setting that cannot be read
@@ -105,9 +105,9 @@ first error. With DSC 3.3 or later, input given to `export` filters the
 result, and `*` works as a wildcard:
 `--input '{"setting_name":"llm_proxy_*"}'`.
 
-Updates are not guarded by optimistic concurrency: the Settings v2 API has
-no etags, so the last write wins. A `set` changes the setting for the whole
-account, so preview it first with `dsc config set --what-if`.
+Updates are not guarded by optimistic concurrency: the Settings v2 API has no
+etags, so the last write wins. A `set` changes the setting for the whole
+account, so preview it first with [dsc config set][31] and `--what-if`.
 
 ## Example
 
@@ -124,14 +124,12 @@ workspace cannot set its own value:
 ```powershell
 $env:DATABRICKS_ACCOUNT_HOST = 'https://accounts.azuredatabricks.net'
 $env:DATABRICKS_ACCOUNT_ID = '<account-id>'
-dsc resource set -r LibreDsc.Databricks/AccountSetting --input (Get-Content .\account-setting.json -Raw)
 ```
 
-List the current value of every supported account setting:
+Pass the instance as `--input` to [dsc resource set][23].
 
-```powershell
-dsc resource export -r LibreDsc.Databricks/AccountSetting
-```
+To list the current value of every supported account setting, run
+[dsc resource export][26] without input.
 
 ## See also
 
@@ -149,3 +147,7 @@ dsc resource export -r LibreDsc.Databricks/AccountSetting
 [05]: ../exit-codes.md
 [10]: https://learn.microsoft.com/azure/databricks/admin/workspace-settings/settings-api
 [11]: https://learn.microsoft.com/azure/databricks/admin/account-settings/legacy-features
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[26]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/export.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

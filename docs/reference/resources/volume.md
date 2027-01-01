@@ -51,8 +51,8 @@ Changing either means deleting and recreating the volume, which for a
 
 No native `test`. The DSC engine synthesizes it from `get`.
 
-`delete` supports what-if natively: `dsc resource delete --what-if`, or a
-configuration run with `--what-if` that declares the volume with
+`delete` supports what-if natively: [dsc resource delete][25] with `--what-if`,
+or a configuration run with `--what-if` that declares the volume with
 `_exist: false`, reports the volume it would remove and removes nothing.
 
 `export` names each instance `catalog_name.schema_name.name`. It walks the
@@ -76,9 +76,7 @@ Create a managed volume:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/Volume --input (Get-Content .\volume.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -90,3 +88,5 @@ dsc resource set -r LibreDsc.Databricks/Volume --input (Get-Content .\volume.jso
 [01]: catalog.md
 [02]: schema.md
 [03]: ../../explanation/about-unity-catalog-dependencies.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

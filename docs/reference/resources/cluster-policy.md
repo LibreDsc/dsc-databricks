@@ -49,9 +49,9 @@ A policy is reported as absent only when Databricks says it does not exist.
 Any other failure to read it, such as missing permission, is an error.
 
 `deleteWhatIf` predicts a delete without performing it: run
-`dsc resource delete --what-if`, or `dsc config set --what-if` with
-`_exist: false`. It reports that the policy would be removed, and nothing
-when the policy does not exist.
+[dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
+`--what-if` and `_exist: false`. It reports that the policy would be removed,
+and nothing when the policy does not exist.
 
 `export` returns every policy except the built-in ones. Each exported
 instance is named after the policy `name`. Input for `export` filters the
@@ -77,9 +77,7 @@ resources:
         }
 ```
 
-```powershell
-dsc config set -f .\policy.dsc.config.yaml
-```
+Apply the document with [dsc config set][31].
 
 ## See also
 
@@ -93,3 +91,5 @@ dsc config set -f .\policy.dsc.config.yaml
 [02]: ../cli.md
 [03]: ../exit-codes.md
 [04]: cluster-policy-permission.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

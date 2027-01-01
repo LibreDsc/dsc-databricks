@@ -58,9 +58,10 @@ creates the warehouse and grants the permission can be previewed as a whole.
 `set` itself fails when the warehouse does not exist.
 
 `deleteWhatIf` predicts a delete without performing it: run
-`dsc resource delete --what-if`, or `dsc config set --what-if` with
-`_exist: false`. It reports that the principal's entry would be removed, and
-nothing when the principal holds no direct permission on the warehouse.
+[dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
+`--what-if` and `_exist: false`. It reports that the principal's entry would be
+removed, and nothing when the principal holds no direct permission on the
+warehouse.
 
 ## Example
 
@@ -74,9 +75,7 @@ Give a group query access to a warehouse:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/SqlWarehousePermission --input (Get-Content .\permission.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -88,3 +87,6 @@ dsc resource set -r LibreDsc.Databricks/SqlWarehousePermission --input (Get-Cont
 [01]: sql-warehouse.md
 [02]: group.md
 [03]: service-principal.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

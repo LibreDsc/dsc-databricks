@@ -92,8 +92,8 @@ Reading the configuration requires workspace admin permissions.
 destination does not exist. Any other failure of the lookup, including an
 `id` that the API rejects as malformed, is an error.
 
-`dsc resource delete --what-if` reports the destination that would be
-removed without removing it.
+[dsc resource delete][25] with `--what-if` reports the destination that would
+be removed without removing it.
 
 `export` names each instance after its `display_name`, or its `id` when it
 has none. With DSC 3.3 or later, input given to `export` filters the result,
@@ -137,9 +137,7 @@ resources:
           password: "[parameters('webhookPassword')]"
 ```
 
-```powershell
-dsc config set -f .\destinations.dsc.config.yaml
-```
+Apply the document with [dsc config set][31].
 
 ## See also
 
@@ -149,3 +147,5 @@ dsc config set -f .\destinations.dsc.config.yaml
 <!-- Link references -->
 [01]: sql-warehouse.md
 [02]: workspace-setting.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

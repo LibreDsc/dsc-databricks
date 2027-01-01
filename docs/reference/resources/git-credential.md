@@ -67,18 +67,18 @@ service principal manager role on it.
 
 The resource implements a native `test` because `personal_access_token` is
 write-only and `git_provider` is case-insensitive; literal comparison would
-report both as permanent drift. As a consequence `test` cannot detect a
-rotated token. `dsc resource set` sends the token every time it is present
-in the desired state. `dsc config set` tests an instance first and skips one
-that is in the desired state, so it applies a new token only together with
-another change. A credential declared with `_exist: false` is in the desired
-state when it does not exist.
+report both as permanent drift. As a consequence `test` cannot detect a rotated
+token. [dsc resource set][23] sends the token every time it is present in the
+desired state. [dsc config set][31] tests an instance first and skips one that
+is in the desired state, so it applies a new token only together with another
+change. A credential declared with `_exist: false` is in the desired state when
+it does not exist.
 
 On update, properties you leave out keep their current value.
 
-`delete` supports what-if natively. `dsc resource delete --what-if`, and
-`dsc config set --what-if` for an instance with `_exist: false`, report the
-credential that would be deleted and change nothing.
+`delete` supports what-if natively. [dsc resource delete][25] with `--what-if`,
+and [dsc config set][31] with `--what-if` for an instance with `_exist: false`,
+report the credential that would be deleted and change nothing.
 
 `export` lists the credentials of the calling identity. The API cannot list
 credentials across principals; pass `principal_id` as the export input to
@@ -92,8 +92,12 @@ every property has to match, strings compare case-insensitively, and `*`
 matches any run of characters. `personal_access_token` is never compared,
 and `is_default_for_provider` only filters when it is `true`.
 
-```powershell
-dsc resource export -r LibreDsc.Databricks/GitCredential --input '{"git_provider": "gitHub*"}'
+For example, pass this as `--input` to [dsc resource export][26]:
+
+```json
+{
+  "git_provider": "gitHub*"
+}
 ```
 
 ## Example
@@ -123,8 +127,16 @@ resources:
       provider: gitHub
 ```
 
-```powershell
-dsc config --parameters '{"parameters":{"gitToken":"<token>"}}' set -f .\git.dsc.config.yaml
+Apply the document with [dsc config set][31]. Pass the token through the
+`--parameters` option of [dsc config][30], which goes before the `set`
+subcommand:
+
+```json
+{
+  "parameters": {
+    "gitToken": "<token>"
+  }
+}
 ```
 
 ## See also
@@ -135,3 +147,8 @@ dsc config --parameters '{"parameters":{"gitToken":"<token>"}}' set -f .\git.dsc
 <!-- Link references -->
 [01]: repo.md
 [02]: service-principal.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[26]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/export.md
+[30]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/index.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

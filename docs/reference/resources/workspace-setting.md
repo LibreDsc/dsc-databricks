@@ -56,11 +56,11 @@ back as an explicit empty string rather than being absent.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 
-A setting always exists on a workspace, so there is nothing to remove:
-`delete` is a no-op that succeeds without changing anything, and
-`dsc resource delete --what-if` accordingly predicts no change. To undo a
-change, `set` the setting back to the value you want rather than declaring
-`_exist: false`.
+A setting always exists on a workspace, so there is nothing to remove: `delete`
+is a no-op that succeeds without changing anything, and
+[dsc resource delete][25] with `--what-if` accordingly predicts no change. To
+undo a change, `set` the setting back to the value you want rather than
+declaring `_exist: false`.
 
 `export` reads every supported setting and names each instance after its
 `setting_name`. A setting that cannot be read, for example one the caller
@@ -83,9 +83,7 @@ Restrict what workspace admins may do:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/WorkspaceSetting --input (Get-Content .\setting.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -99,3 +97,5 @@ dsc resource set -r LibreDsc.Databricks/WorkspaceSetting --input (Get-Content .\
 [02]: ../cli.md
 [03]: ../exit-codes.md
 [04]: account-setting.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

@@ -76,17 +76,23 @@ Without input it returns nothing, because the permissions API cannot list
 every object of every type. Each exported instance is named after the object
 and the principal, as in `jobs 1234 analysts`.
 
-```powershell
-dsc resource export -r LibreDsc.Databricks/Permission --input '{"object_type":"jobs","object_id":"1234"}'
+For example, pass this as `--input` to [dsc resource export][26]:
+
+```json
+{
+  "object_type": "jobs",
+  "object_id": "1234"
+}
 ```
 
 `setWhatIf` reads the object's permissions first, so it fails for an object
 that does not exist, as `set` does.
 
 `deleteWhatIf` predicts a delete without performing it: run
-`dsc resource delete --what-if`, or `dsc config set --what-if` with
-`_exist: false`. It reports that the principal's entry would be removed, and
-nothing when the principal holds no direct permission on the object.
+[dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
+`--what-if` and `_exist: false`. It reports that the principal's entry would be
+removed, and nothing when the principal holds no direct permission on the
+object.
 
 ## Example
 
@@ -104,9 +110,7 @@ resources:
       permission_level: CAN_MANAGE_RUN
 ```
 
-```powershell
-dsc config set -f .\permission.dsc.config.yaml
-```
+Apply the document with [dsc config set][31].
 
 ## See also
 
@@ -120,3 +124,6 @@ dsc config set -f .\permission.dsc.config.yaml
 [02]: sql-warehouse-permission.md
 [03]: group.md
 [04]: service-principal.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
+[26]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/export.md
+[31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

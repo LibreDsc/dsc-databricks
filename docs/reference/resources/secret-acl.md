@@ -39,8 +39,8 @@ and one that still exists reports `_exist` as the differing property. An
 entry on a scope that does not exist reads as absent.
 
 Deleting the parent scope removes its ACLs, so a scope deletion also removes
-every entry on it. `dsc resource delete --what-if` reports the entry that
-would be removed without removing it.
+every entry on it. [dsc resource delete][25] with `--what-if` reports the entry
+that would be removed without removing it.
 
 `export` names each instance `<scope>/<principal>`. With DSC 3.3 or later,
 input given to `export` filters the result, and `*` works as a wildcard:
@@ -59,9 +59,7 @@ Grant a group read access to a scope:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/SecretAcl --input (Get-Content .\acl.json -Raw)
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -73,3 +71,5 @@ dsc resource set -r LibreDsc.Databricks/SecretAcl --input (Get-Content .\acl.jso
 [01]: secret-scope.md
 [02]: secret.md
 [03]: ../../tutorials/manage-secrets-with-a-configuration.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md

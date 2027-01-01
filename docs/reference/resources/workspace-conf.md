@@ -50,8 +50,8 @@ No native `test`. The DSC engine synthesizes it from `get`.
 
 A configuration key always exists on a workspace, so there is nothing to
 remove: `delete` is a no-op that succeeds without changing anything, and
-`dsc resource delete --what-if` accordingly predicts no change. To undo a
-change, `set` the key back to the value you want rather than declaring
+[dsc resource delete][25] with `--what-if` accordingly predicts no change. To
+undo a change, `set` the key back to the value you want rather than declaring
 `_exist: false`.
 
 `export` reads the common keys listed above and names each instance after
@@ -69,9 +69,7 @@ Cap the lifetime of personal access tokens:
 }
 ```
 
-```powershell
-dsc resource set -r LibreDsc.Databricks/WorkspaceConf --input '{"key":"maxTokenLifetimeDays","value":"90"}'
-```
+Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
@@ -83,3 +81,5 @@ dsc resource set -r LibreDsc.Databricks/WorkspaceConf --input '{"key":"maxTokenL
 [01]: workspace-setting.md
 [02]: ../cli.md
 [03]: ../exit-codes.md
+[23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
+[25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
