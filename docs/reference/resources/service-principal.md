@@ -6,6 +6,9 @@ its `display_name`.
 
 Type: `LibreDsc.Databricks/ServicePrincipal`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -40,8 +43,6 @@ Note that `application_id` is the identifier used elsewhere: [Grant][02] and
 not the display name.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, because SCIM complex values carry
 server-populated fields that literal comparison would report as drift. A

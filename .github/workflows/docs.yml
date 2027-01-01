@@ -36,22 +36,13 @@ jobs:
       with:
         python-version: 3.x
 
-    - name: Set cache id
-      run: echo "cache_id=$(date --utc '+%V')" >> "$GITHUB_ENV"
-
-    - name: Restore cache
-      uses: actions/cache@v4
-      with:
-        key: mkdocs-material-${{ env.cache_id }}
-        path: ~/.cache
-        restore-keys: |
-          mkdocs-material-
-
-    - name: Install MkDocs Material
-      run: pip install mkdocs-material
+    - name: Install Zensical
+      run: pip install zensical==0.1.8 ghp-import==2.1.0
 
     - name: Build site
-      run: mkdocs build --strict
+      run: zensical build --clean --strict
 
+    # Zensical has no deploy command. ghp-import is what `mkdocs gh-deploy`
+    # used, so the site keeps publishing from the gh-pages branch.
     - name: Deploy to gh-pages
-      run: mkdocs gh-deploy --force
+      run: ghp-import --no-jekyll --push --force --message "Deploy $GITHUB_SHA" site

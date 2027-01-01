@@ -7,6 +7,9 @@ The instance is identified by the combination of `securable_type`,
 
 Type: `LibreDsc.Databricks/Grant`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -36,8 +39,6 @@ directly on the securable. Inherited privileges are not considered.
 Privileges are returned in sorted order.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The native `test` compares the privilege list as a set: the same privileges
 in a different order are in the desired state. A grant declared with

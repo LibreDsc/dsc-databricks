@@ -11,6 +11,9 @@ A wrong list can lock every user out of the workspace. Preview a change with
 
 Type: `LibreDsc.Databricks/IpAccessList`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -53,8 +56,6 @@ address the request comes from while the feature is on.
 resource schema.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 `test` is native: `ip_addresses` is compared as a set, so the order of the
 addresses does not count as drift. It also settles `_exist: false`: a list

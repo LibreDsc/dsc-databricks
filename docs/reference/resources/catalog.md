@@ -5,6 +5,9 @@ top-level data container in a metastore and holds schemas.
 
 Type: `LibreDsc.Databricks/Catalog`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -52,8 +55,6 @@ create a catalog, and the URL must be covered by an existing external
 location. See [About Unity Catalog dependencies][01].
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`. A catalog declared with
 `_exist: false` is in the desired state when it does not exist. Delete

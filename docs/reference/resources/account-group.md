@@ -11,6 +11,9 @@ API of a single workspace, use [Group][01].
 
 Type: `LibreDsc.Databricks/AccountGroup`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -67,8 +70,6 @@ For example, pass this as `--input` to [dsc resource export][26]:
 ```
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, because SCIM returns members and
 roles with server-populated `display` and `$ref` fields, and in no fixed

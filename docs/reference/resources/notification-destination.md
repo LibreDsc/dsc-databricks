@@ -5,6 +5,9 @@ that jobs, alerts, and other workspace features can send notifications to.
 
 Type: `LibreDsc.Databricks/NotificationDestination`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -63,8 +66,6 @@ with their `destination_type` and no `config`; this resource cannot create
 or reconfigure them.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 `test` is native because the secrets cannot be read back:
 

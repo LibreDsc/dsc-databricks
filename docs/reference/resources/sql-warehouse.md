@@ -5,6 +5,9 @@ SQL queries and BI tools, identified by its `name`.
 
 Type: `LibreDsc.Databricks/SqlWarehouse`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -48,8 +51,6 @@ configuration. They are reported by `get` and ignored when comparing, so a
 warehouse that has stopped on its own is not treated as drift.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 

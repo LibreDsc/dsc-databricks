@@ -9,6 +9,9 @@ itself cannot be detected.
 
 Type: `LibreDsc.Databricks/Secret`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -41,8 +44,6 @@ the value in its results and trace messages. The resource never writes the
 value to its output.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`, which can only
 tell whether the secret exists. Because the value is never returned, it

@@ -9,6 +9,9 @@ no effect until the isolation mode changes.
 
 Type: `LibreDsc.Databricks/WorkspaceBinding`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -38,8 +41,6 @@ When `binding_type` is left out, `set` creates a read-write binding and
 leaves the type of an existing binding as it is.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. `set` adds or
 updates the binding of the named workspace only and leaves the other

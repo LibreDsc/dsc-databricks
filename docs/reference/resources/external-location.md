@@ -9,6 +9,9 @@ existing external location cannot be registered again.
 
 Type: `LibreDsc.Databricks/ExternalLocation`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -50,8 +53,6 @@ The resource returns them; leave them out of the desired state.
 so specifying it produces reported drift on `test`.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 

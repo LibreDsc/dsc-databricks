@@ -10,6 +10,9 @@ Exactly one credential block, `azure_managed_identity` or
 
 Type: `LibreDsc.Databricks/ServiceCredential`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -75,8 +78,6 @@ Read-only properties carry the `readOnly` keyword in the resource schema.
 The resource returns them; leave them out of the desired state.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The native `test` normalizes server-computed nested fields (such as
 `credential_id`) and write-only fields (`client_secret`, `skip_validation`)

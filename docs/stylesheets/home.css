@@ -39,11 +39,32 @@
    background once the reader scrolls past the first group. home.js toggles
    md-header--shadow. */
 .md-header:not(.md-header--shadow) {
+  color: #fff;
   background-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   transition:
     background-color 125ms,
     transform 125ms cubic-bezier(0.1, 0.7, 0.1, 1),
     box-shadow 0ms;
+}
+
+/* The theme colors the title and the search box for a light header. */
+.md-header:not(.md-header--shadow) :is(.md-header__title, .md-search__button) {
+  color: #fff;
+}
+
+.md-header:not(.md-header--shadow) .md-search__button {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* The magnifier and the keyboard shortcut. */
+.md-header:not(.md-header--shadow) .md-search__button::before {
+  background-color: #fff;
+}
+
+.md-header:not(.md-header--shadow) .md-search__button::after {
+  background-color: rgba(255, 255, 255, 0.16);
 }
 
 .md-header--shadow {
@@ -108,6 +129,13 @@
   color: var(--md-primary-bg-color);
   background-color: var(--md-accent-fg-color);
   border-width: 0;
+}
+
+/* The accent is a light teal on the dark sections, so its label is dark. */
+.mdx-parallax__group[data-md-color-scheme="slate"]
+  .md-typeset
+  .md-button:not(.md-button--secondary) {
+  color: #0a1113;
 }
 
 .mdx-parallax .md-typeset .md-button--secondary {

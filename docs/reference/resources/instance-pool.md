@@ -5,6 +5,9 @@ that clusters attach to, which shortens cluster start and autoscaling times.
 
 Type: `LibreDsc.Databricks/InstancePool`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -54,8 +57,6 @@ capacity cap therefore cannot be removed through this resource once it is
 set.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 

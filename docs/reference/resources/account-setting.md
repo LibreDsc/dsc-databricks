@@ -14,6 +14,9 @@ account admin. To manage the settings of a single workspace, use
 
 Type: `LibreDsc.Databricks/AccountSetting`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -86,8 +89,6 @@ returns no effective value.
 back as an explicit empty string rather than being absent.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 

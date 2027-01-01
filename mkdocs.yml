@@ -1,3 +1,5 @@
+# Built with Zensical, which reads this file as is. Preview with
+# `zensical serve`; the version is pinned in .github/workflows/docs.yml.
 site_name: Microsoft DSC for Databricks
 site_description: Microsoft Desired State Configuration (DSC) resources for Databricks
 site_url: https://libredsc.github.io/dsc-databricks/
@@ -11,31 +13,37 @@ copyright: >-
 
 theme:
   name: material
+  # The Zensical look: light header, underlined tabs, Inter and JetBrains Mono.
+  variant: modern
   custom_dir: overrides
   icon:
-    logo: material/database-check
+    logo: lucide/database
     repo: fontawesome/brands/github
+    edit: lucide/pencil
   palette:
     - media: "(prefers-color-scheme)"
       toggle:
-        icon: material/brightness-auto
+        icon: lucide/sun-moon
         name: Switch to light mode
     - media: "(prefers-color-scheme: light)"
       scheme: default
       primary: custom
       accent: custom
       toggle:
-        icon: material/brightness-7
+        icon: lucide/sun
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
       primary: custom
       accent: custom
       toggle:
-        icon: material/brightness-4
+        icon: lucide/moon
         name: Switch to system preference
   features:
+    - announce.dismiss
     - navigation.tabs
+    - navigation.sections
+    - navigation.path
     - navigation.indexes
     - navigation.top
     - navigation.footer
@@ -100,42 +108,50 @@ nav:
           - About Unity Catalog dependencies: explanation/about-unity-catalog-dependencies.md
   - Reference:
       - reference/index.md
+      # The icon of each group is set in docs/stylesheets/extra.css.
       - Resources:
-          - Catalog: reference/resources/catalog.md
-          - Schema: reference/resources/schema.md
-          - Volume: reference/resources/volume.md
-          - StorageCredential: reference/resources/storage-credential.md
-          - ServiceCredential: reference/resources/service-credential.md
-          - ExternalLocation: reference/resources/external-location.md
-          - Connection: reference/resources/connection.md
-          - Grant: reference/resources/grant.md
-          - WorkspaceBinding: reference/resources/workspace-binding.md
-          - User: reference/resources/user.md
-          - AccountUser: reference/resources/account-user.md
-          - Group: reference/resources/group.md
-          - AccountGroup: reference/resources/account-group.md
-          - ServicePrincipal: reference/resources/service-principal.md
-          - AccountServicePrincipal: reference/resources/account-service-principal.md
-          - Cluster: reference/resources/cluster.md
-          - ClusterPolicy: reference/resources/cluster-policy.md
-          - ClusterPolicyPermission: reference/resources/cluster-policy-permission.md
-          - InstancePool: reference/resources/instance-pool.md
-          - GlobalInitScript: reference/resources/global-init-script.md
-          - Permission: reference/resources/permission.md
-          - Repo: reference/resources/repo.md
-          - GitCredential: reference/resources/git-credential.md
-          - Secret: reference/resources/secret.md
-          - SecretScope: reference/resources/secret-scope.md
-          - SecretAcl: reference/resources/secret-acl.md
-          - SqlWarehouse: reference/resources/sql-warehouse.md
-          - SqlWarehousePermission: reference/resources/sql-warehouse-permission.md
-          - WorkspaceConf: reference/resources/workspace-conf.md
-          - WorkspaceSetting: reference/resources/workspace-setting.md
-          - AccountSetting: reference/resources/account-setting.md
-          - IpAccessList: reference/resources/ip-access-list.md
-          - NotificationDestination: reference/resources/notification-destination.md
-          - WorkspaceAssignment: reference/resources/workspace-assignment.md
-      - Command line: reference/cli.md
-      - Environment variables: reference/environment-variables.md
-      - Exit codes: reference/exit-codes.md
+          - Unity Catalog:
+              - Catalog: reference/resources/catalog.md
+              - Schema: reference/resources/schema.md
+              - Volume: reference/resources/volume.md
+              - StorageCredential: reference/resources/storage-credential.md
+              - ServiceCredential: reference/resources/service-credential.md
+              - ExternalLocation: reference/resources/external-location.md
+              - Connection: reference/resources/connection.md
+              - Grant: reference/resources/grant.md
+              - WorkspaceBinding: reference/resources/workspace-binding.md
+          - Identity:
+              - User: reference/resources/user.md
+              - AccountUser: reference/resources/account-user.md
+              - Group: reference/resources/group.md
+              - AccountGroup: reference/resources/account-group.md
+              - ServicePrincipal: reference/resources/service-principal.md
+              - AccountServicePrincipal: reference/resources/account-service-principal.md
+              - WorkspaceAssignment: reference/resources/workspace-assignment.md
+          - Compute:
+              - Cluster: reference/resources/cluster.md
+              - ClusterPolicy: reference/resources/cluster-policy.md
+              - ClusterPolicyPermission: reference/resources/cluster-policy-permission.md
+              - InstancePool: reference/resources/instance-pool.md
+              - GlobalInitScript: reference/resources/global-init-script.md
+              - Permission: reference/resources/permission.md
+          - Secrets and Git:
+              - Secret: reference/resources/secret.md
+              - SecretScope: reference/resources/secret-scope.md
+              - SecretAcl: reference/resources/secret-acl.md
+              - Repo: reference/resources/repo.md
+              - GitCredential: reference/resources/git-credential.md
+          - SQL:
+              - SqlWarehouse: reference/resources/sql-warehouse.md
+              - SqlWarehousePermission: reference/resources/sql-warehouse-permission.md
+          - Settings:
+              - WorkspaceConf: reference/resources/workspace-conf.md
+              - WorkspaceSetting: reference/resources/workspace-setting.md
+              - AccountSetting: reference/resources/account-setting.md
+              - IpAccessList: reference/resources/ip-access-list.md
+              - NotificationDestination: reference/resources/notification-destination.md
+      - Tooling:
+          - Command line: reference/cli.md
+          - Environment variables: reference/environment-variables.md
+          - Exit codes: reference/exit-codes.md
   - FAQ: faq.md

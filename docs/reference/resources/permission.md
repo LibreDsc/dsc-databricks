@@ -11,6 +11,9 @@ the object by name. This resource takes the object's identifier.
 
 Type: `LibreDsc.Databricks/Permission`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -58,8 +61,6 @@ admins inherit their permission on most objects: `get` reports such a
 principal with `_exist: false`, and `export` leaves it out.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. `set` applies
 the permission for the named principal only and leaves other principals'

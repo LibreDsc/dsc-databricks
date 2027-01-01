@@ -6,6 +6,9 @@ Git folders ([Repo][01]) on a private repository need one.
 
 Type: `LibreDsc.Databricks/GitCredential`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -62,8 +65,6 @@ it authenticates as. Managing a service principal's credential requires the
 service principal manager role on it.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test` because `personal_access_token` is
 write-only and `git_provider` is case-insensitive; literal comparison would

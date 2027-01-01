@@ -7,6 +7,9 @@ For the older untyped configuration keys, use [WorkspaceConf][01] instead.
 
 Type: `LibreDsc.Databricks/WorkspaceSetting`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -51,8 +54,6 @@ back as an explicit empty string rather than being absent.
 `etag` is marked `readOnly` in the resource schema.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 
