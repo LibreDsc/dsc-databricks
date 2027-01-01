@@ -48,16 +48,26 @@ value when the API returns no effective value.
 `value` is always serialized, so a setting that has never been written reads
 back as an explicit empty string rather than being absent.
 
+`etag` is marked `readOnly` in the resource schema.
+
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 
 A setting always exists on a workspace, so there is nothing to remove:
-`delete` is a no-op that succeeds without changing anything. To undo a
+`delete` is a no-op that succeeds without changing anything, and
+`dsc resource delete --what-if` accordingly predicts no change. To undo a
 change, `set` the setting back to the value you want rather than declaring
 `_exist: false`.
+
+`export` reads every supported setting and names each instance after its
+`setting_name`. A setting that cannot be read, for example one the caller
+has no permission for, is left out with a warning; when no setting can be
+read at all, the export fails with the first error. With DSC 3.3 or later,
+input given to `export` filters the result, and `*` works as a wildcard:
+`--input '{"setting_name":"disable_legacy_*"}'`.
 
 Updates are not guarded by optimistic concurrency: the Settings v2 API has
 no etags, so the last write wins.

@@ -51,6 +51,7 @@ Describe 'Databricks AccountUser Resource' -Tag 'Databricks', 'AccountUser' -Ski
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -158,6 +159,19 @@ Describe 'Databricks AccountUser Resource' -Tag 'Databricks', 'AccountUser' -Ski
             $result.inDesiredState | Should -Be $false
             $result.differingProperties | Should -Contain 'display_name'
         }
+
+        It 'should report inDesiredState=true for an account user that is absent and declared with _exist=false' {
+            $inputJson = @{
+                user_name = New-TestAccountUserName
+                _exist    = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/AccountUser --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState._exist | Should -Be $false
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' -Skip:(!$script:accountAvailable) {
@@ -169,6 +183,7 @@ Describe 'Databricks AccountUser Resource' -Tag 'Databricks', 'AccountUser' -Ski
             $u = $result.resources | Where-Object { $_.properties.user_name -eq $script:testUserName }
             $u | Should -Not -BeNullOrEmpty
             $u.properties._exist | Should -Be $true
+            $u.name | Should -Be $script:testUserName
         }
     }
 
@@ -190,6 +205,17 @@ Describe 'Databricks AccountUser Resource' -Tag 'Databricks', 'AccountUser' -Ski
             $inputJson = @{ user_name = $script:whatIfUserName } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/AccountUser --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict the delete of the account user without deleting it' {
+            $inputJson = @{ user_name = $script:testUserName } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/AccountUser --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            [string]$result._metadata.whatIf | Should -Match ([regex]::Escape($script:testUserName))
+
+            $get = dsc resource get -r LibreDsc.Databricks/AccountUser --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

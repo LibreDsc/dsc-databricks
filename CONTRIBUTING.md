@@ -51,6 +51,9 @@ This project uses a changelog-driven release process inspired by the
   | Dependency Updates | Dependency version bumps               |
 
 - If no section fits, add a new `### Section Name` heading.
+- Keep each entry on one line, however long. The text becomes the GitHub
+  release notes, which render every line break. Markdown linting skips both
+  changelog files.
 
 ### Example entry
 

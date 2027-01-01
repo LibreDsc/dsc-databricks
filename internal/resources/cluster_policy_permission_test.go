@@ -537,3 +537,116 @@ func TestClusterPolicyPermissionProjectionMatchesGet(t *testing.T) {
 		t.Errorf("projection = %+v, want what Get reports: %+v", projected, actual)
 	}
 }
+
+// Both the state and a pointer to it name exported instances.
+var (
+	_ dsc.ExportNamer = ClusterPolicyPermissionState{}
+	_ dsc.ExportNamer = &ClusterPolicyPermissionState{}
+)
+
+func TestClusterPolicyPermissionExportName(t *testing.T) {
+	tests := []struct {
+		name  string
+		want  string
+		state ClusterPolicyPermissionState
+	}{
+		{
+			name:  "policy name and group",
+			state: ClusterPolicyPermissionState{PolicyID: "ABC123", PolicyName: "team-policy", GroupName: "users", PermissionLevel: "CAN_USE"},
+			want:  "team-policy users",
+		},
+		{
+			name:  "policy id when the name is not known",
+			state: ClusterPolicyPermissionState{PolicyID: "ABC123", UserName: "u@example.com"},
+			want:  "ABC123 u@example.com",
+		},
+		{
+			name:  "service principal",
+			state: ClusterPolicyPermissionState{PolicyName: "team-policy", ServicePrincipalName: "sp-app-id"},
+			want:  "team-policy sp-app-id",
+		},
+		{name: "empty state", state: ClusterPolicyPermissionState{}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.state.ExportName(); got != tt.want {
+				t.Errorf("ExportName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClusterPolicyPermissionKey(t *testing.T) {
+	tests := []struct {
+		name  string
+		want  string
+		state ClusterPolicyPermissionState
+	}{
+		{
+			name:  "policy id wins over policy name",
+			state: ClusterPolicyPermissionState{PolicyID: "ABC123", PolicyName: "team-policy", GroupName: "users"},
+			want:  "group_name=users policy_id=ABC123",
+		},
+		{
+			name:  "policy name when the id is not known",
+			state: ClusterPolicyPermissionState{PolicyName: "team-policy", UserName: "u@example.com"},
+			want:  "user_name=u@example.com policy_name=team-policy",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := clusterPolicyPermissionKey(&tt.state); got != tt.want {
+				t.Errorf("clusterPolicyPermissionKey() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPermissionPrincipalName(t *testing.T) {
+	tests := []struct {
+		name      string
+		want      string
+		principal permissionPrincipal
+	}{
+		{name: "user", principal: permissionPrincipal{UserName: "u@example.com"}, want: "u@example.com"},
+		{name: "group", principal: permissionPrincipal{GroupName: "users"}, want: "users"},
+		{name: "service principal", principal: permissionPrincipal{ServicePrincipalName: "sp-app-id"}, want: "sp-app-id"},
+		{name: "user wins over group", principal: permissionPrincipal{UserName: "u@example.com", GroupName: "users"}, want: "u@example.com"},
+		{name: "no principal", principal: permissionPrincipal{}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.principal.name(); got != tt.want {
+				t.Errorf("name() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The validation runs before any client is created, so these cases never
+// reach a workspace.
+func TestClusterPolicyPermissionDeleteWhatIfValidation(t *testing.T) {
+	tests := []struct {
+		name        string
+		wantMessage string
+		state       ClusterPolicyPermissionState
+	}{
+		{name: "no policy", state: ClusterPolicyPermissionState{GroupName: "users"}, wantMessage: "policy_id or policy_name"},
+		{name: "no principal", state: ClusterPolicyPermissionState{PolicyID: "ABC123"}, wantMessage: "user_name, group_name, or service_principal_name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			messages, err := (&ClusterPolicyPermissionHandler{}).DeleteWhatIf(t.Context(), tt.state)
+			if messages != nil {
+				t.Errorf("messages = %v, want none for invalid input", messages)
+			}
+			var exitErr *dsc.ExitCodeError
+			if !errors.As(err, &exitErr) || exitErr.Code != dsc.ExitInvalidInput {
+				t.Fatalf("error = %v, want invalid-input exit code", err)
+			}
+			if !strings.Contains(err.Error(), tt.wantMessage) {
+				t.Errorf("error = %q, want it to mention %q", err, tt.wantMessage)
+			}
+		})
+	}
+}

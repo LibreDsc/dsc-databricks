@@ -45,6 +45,7 @@ Describe 'Databricks Grant Resource' -Tag 'Databricks', 'Grant', 'UnityCatalog' 
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -200,6 +201,20 @@ Describe 'Databricks Grant Resource' -Tag 'Databricks', 'Grant', 'UnityCatalog' 
             $result.inDesiredState | Should -Be $false
             $result.differingProperties | Should -Contain 'privileges'
         }
+
+        It 'should report inDesiredState=true for an absent grant declared with _exist=false' {
+            # The principal holds no direct privileges on the fixture schema.
+            $inputJson = @{
+                securable_type = 'schema'
+                full_name      = $script:ucEnv.SchemaFullName
+                principal      = $script:principal
+                _exist         = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/Grant --input $inputJson | ConvertFrom-Json
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'WhatIf Operation' -Tag 'WhatIf' {
@@ -228,6 +243,31 @@ Describe 'Databricks Grant Resource' -Tag 'Databricks', 'Grant', 'UnityCatalog' 
             } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Grant --input $inputJson | ConvertFrom-Json
             $get.actualState.privileges | Should -Not -Contain 'CREATE_FUNCTION'
+        }
+
+        It 'should predict revoking the grant without revoking anything' {
+            $inputJson = @{
+                securable_type = 'catalog'
+                full_name      = $script:ucEnv.CatalogName
+                principal      = $script:principal
+            } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Grant --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            # The prediction names the securable and the privileges to revoke.
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:ucEnv.CatalogName))
+            $result._metadata.whatIf[0] | Should -Match 'USE_CATALOG'
+        }
+
+        It 'should not have revoked the grant' {
+            $inputJson = @{
+                securable_type = 'catalog'
+                full_name      = $script:ucEnv.CatalogName
+                principal      = $script:principal
+            } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/Grant --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
+            $get.actualState.privileges | Should -Contain 'USE_CATALOG'
         }
     }
 

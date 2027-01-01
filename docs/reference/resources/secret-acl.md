@@ -31,10 +31,21 @@ new `permission` replaces the previous one rather than adding to it.
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
-The resource implements a native `test`. Deleting the parent scope removes
-its ACLs, so a scope deletion also removes every entry on it.
+The resource implements a native `test`. It also settles `_exist: false`: an
+entry that is declared absent and does not exist is in the desired state,
+and one that still exists reports `_exist` as the differing property. An
+entry on a scope that does not exist reads as absent.
+
+Deleting the parent scope removes its ACLs, so a scope deletion also removes
+every entry on it. `dsc resource delete --what-if` reports the entry that
+would be removed without removing it.
+
+`export` names each instance `<scope>/<principal>`. With DSC 3.3 or later,
+input given to `export` filters the result, and `*` works as a wildcard:
+`--input '{"principal":"data-*"}'`. A scope whose entries cannot be listed
+is skipped with a warning.
 
 ## Example
 

@@ -34,6 +34,7 @@ Describe 'Databricks WorkspaceConf Resource' -Tag 'Databricks', 'WorkspaceConf' 
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -225,6 +226,17 @@ Describe 'Databricks WorkspaceConf Resource' -Tag 'Databricks', 'WorkspaceConf' 
 
         It 'should not have changed the real value' {
             $inputJson = @{ key = 'enableTokensConfig' } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/WorkspaceConf --input $inputJson | ConvertFrom-Json
+            $get.actualState.value | Should -Be $script:whatIfOriginalValue
+        }
+
+        It 'should predict no change for a delete, which is a no-op for configuration keys' {
+            # A key cannot be removed, so the what-if of a delete reports nothing to do.
+            $inputJson = @{ key = 'enableTokensConfig' } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/WorkspaceConf --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result._metadata | Should -BeNullOrEmpty
+
             $get = dsc resource get -r LibreDsc.Databricks/WorkspaceConf --input $inputJson | ConvertFrom-Json
             $get.actualState.value | Should -Be $script:whatIfOriginalValue
         }

@@ -100,10 +100,16 @@ The change does not apply to Azure Government workspaces. See
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The native `test` compares the permission list as a set: the same
 permissions in a different order, or listed twice, are in the desired state.
+An assignment declared with `_exist: false` is in the desired state when the
+principal holds no permission on the workspace.
+
+`delete` supports what-if natively. `dsc resource delete --what-if`, and
+`dsc config set --what-if` for an instance with `_exist: false`, report the
+assignment that would be removed and change nothing.
 
 `setWhatIf` predicts the assignment for a name that is not in the account
 yet, with an empty `principal_id`, so a configuration document that creates
@@ -125,6 +131,20 @@ with its own permissions.
 
 ```powershell
 dsc resource export -r LibreDsc.Databricks/WorkspaceAssignment --input '{"workspace_id": 1234567890123456}'
+```
+
+Each exported instance is named `<workspace_id>/<principal>`, with the
+principal's name when it has one and its `principal_id` otherwise.
+
+Any other property in the export input narrows the result. The resource
+filters the assignments itself, the way the DSC engine filters an export:
+every property has to match, strings compare case-insensitively, `*` matches
+any run of characters, and an assignment matches `permissions` when it holds
+every listed level. This returns the groups whose name starts with `data-`
+and that are workspace admins:
+
+```powershell
+dsc resource export -r LibreDsc.Databricks/WorkspaceAssignment --input '{"workspace_id": 1234567890123456, "group_name": "data-*", "permissions": ["ADMIN"]}'
 ```
 
 ## Example

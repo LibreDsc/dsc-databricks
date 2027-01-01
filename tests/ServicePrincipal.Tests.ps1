@@ -48,6 +48,7 @@ Describe 'Databricks ServicePrincipal Resource' -Tag 'Databricks', 'ServicePrinc
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -182,6 +183,19 @@ Describe 'Databricks ServicePrincipal Resource' -Tag 'Databricks', 'ServicePrinc
                 Set-ItResult -Inconclusive -Because "SCIM API may return inconsistent boolean values: $_"
             }
         }
+
+        It 'should report inDesiredState=true for a service principal that is absent and declared with _exist=false' {
+            $inputJson = @{
+                display_name = New-TestServicePrincipalName
+                _exist       = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/ServicePrincipal --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState._exist | Should -Be $false
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' {
@@ -214,10 +228,12 @@ Describe 'Databricks ServicePrincipal Resource' -Tag 'Databricks', 'ServicePrinc
             $sp1 = $result.resources | Where-Object { $_.properties.display_name -eq $script:testSpName }
             $sp1 | Should -Not -BeNullOrEmpty
             $sp1.properties._exist | Should -Be $true
+            $sp1.name | Should -Be $script:testSpName
 
             $sp2 = $result.resources | Where-Object { $_.properties.display_name -eq $script:exportSpName }
             $sp2 | Should -Not -BeNullOrEmpty
             $sp2.properties._exist | Should -Be $true
+            $sp2.name | Should -Be $script:exportSpName
         }
     }
 
@@ -238,6 +254,17 @@ Describe 'Databricks ServicePrincipal Resource' -Tag 'Databricks', 'ServicePrinc
             $inputJson = @{ display_name = $script:testSpName } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/ServicePrincipal --input $inputJson | ConvertFrom-Json
             $get.actualState.external_id | Should -Not -Be 'whatif-external-id'
+        }
+
+        It 'should predict the delete of the service principal without deleting it' {
+            $inputJson = @{ display_name = $script:testSpName } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/ServicePrincipal --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            [string]$result._metadata.whatIf | Should -Match ([regex]::Escape($script:testSpName))
+
+            $get = dsc resource get -r LibreDsc.Databricks/ServicePrincipal --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

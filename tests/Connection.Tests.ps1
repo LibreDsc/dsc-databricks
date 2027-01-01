@@ -58,6 +58,7 @@ Describe 'Databricks Connection Resource' -Tag 'Databricks', 'Connection', 'Unit
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -168,6 +169,17 @@ Describe 'Databricks Connection Resource' -Tag 'Databricks', 'Connection', 'Unit
             $result = dsc resource test -r LibreDsc.Databricks/Connection --input $inputJson | ConvertFrom-Json
             $result.differingProperties | Should -Contain 'options'
         }
+
+        It 'should report inDesiredState=true for an absent connection declared with _exist=false' {
+            $inputJson = @{
+                name   = New-TestConnectionName
+                _exist = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/Connection --input $inputJson | ConvertFrom-Json
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'WhatIf Operation' -Tag 'WhatIf' {
@@ -189,6 +201,22 @@ Describe 'Databricks Connection Resource' -Tag 'Databricks', 'Connection', 'Unit
             $inputJson = @{ name = $script:whatIfConnectionName } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Connection --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict connection deletion without deleting anything' {
+            if (-not $script:connectionCreated) { Set-ItResult -Skipped -Because 'the connection fixture was not created' }
+            $inputJson = @{ name = $script:testConnectionName } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Connection --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testConnectionName))
+        }
+
+        It 'should not have deleted the connection' {
+            if (-not $script:connectionCreated) { Set-ItResult -Skipped -Because 'the connection fixture was not created' }
+            $inputJson = @{ name = $script:testConnectionName } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/Connection --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

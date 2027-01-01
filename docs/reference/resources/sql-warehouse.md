@@ -35,7 +35,7 @@ Type: `LibreDsc.Databricks/SqlWarehouse`
 | `max_num_clusters`          | integer | No       | Maximum clusters for autoscaling. At least `min_num_clusters`, at most `40`.                                     |
 | `enable_photon`             | boolean | No       | Use Photon-optimized clusters. Defaults to `true`.                                                               |
 | `enable_serverless_compute` | boolean | No       | Use serverless compute.                                                                                          |
-| `id`                        | string  | No       | Unique identifier of the warehouse. Computed on create. Read-only.                                               |
+| `id`                        | string  | No       | Unique identifier of the warehouse. Computed on create. Usable instead of `name` for lookup.                     |
 | `state`                     | string  | No       | Lifecycle state: `STARTING`, `RUNNING`, `STOPPING`, `STOPPED`, `DELETING`, `DELETED`. Read-only.                 |
 | `num_clusters`              | integer | No       | Clusters currently running for the warehouse. Read-only.                                                         |
 | `_exist`                    | boolean | No       | Whether the instance should exist. Default: `true`.                                                              |
@@ -49,9 +49,23 @@ warehouse that has stopped on its own is not treated as drift.
 
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
+
+A warehouse is reported as absent only when Databricks says it does not
+exist. Any other failure to read it, such as missing permission, is an
+error.
+
+`delete` stops a warehouse that is running, starting or stopping before it
+removes it. `deleteWhatIf` predicts that without performing it: run
+`dsc resource delete --what-if`, or `dsc config set --what-if` with
+`_exist: false`. It reports nothing when the warehouse does not exist.
+
+`export` returns every warehouse. Each exported instance is named after the
+warehouse `name`. Input for `export` filters the result on DSC 3.3 or later:
+DSC compares it with each warehouse, ignoring case and with `*` as a
+wildcard.
 
 ## Example
 

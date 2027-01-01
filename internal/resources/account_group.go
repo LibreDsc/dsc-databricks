@@ -23,13 +23,21 @@ type AccountGroupState struct {
 	Roles       []UserComplexValue `json:"roles,omitempty" description:"Account roles assigned to the group."`
 }
 
+// ExportName names an exported account group after its display name.
+func (g AccountGroupState) ExportName() string {
+	return cmp.Or(g.DisplayName, g.ID)
+}
+
 func accountGroupConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/AccountGroup",
-		Version:     "0.1.0",
-		Description: "Manage Databricks account-level groups",
-		Tags:        []string{"databricks", "group", "iam", "account"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/AccountGroup",
+		Version:      resourceVersion(),
+		Description:  "Manage Databricks account-level groups",
+		Tags:         []string{"databricks", "group", "iam", "account"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks account-level groups.",
 			AllowAdditionalProperties: true,
@@ -299,9 +307,9 @@ func (h *AccountGroupHandler) Test(ctx context.Context, desired AccountGroupStat
 	}
 
 	result := dsc.TestResult[AccountGroupState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	// CompareStates skips canonical properties; settle existence first.
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	result.DifferingProperties = accountGroupDiff(desired, actual)
@@ -343,6 +351,19 @@ func (h *AccountGroupHandler) Delete(ctx context.Context, in AccountGroupState) 
 		return fmt.Errorf("failed to delete account group: %w", err)
 	}
 	return nil
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the group.
+func (h *AccountGroupHandler) DeleteWhatIf(ctx context.Context, in AccountGroupState) ([]string, error) {
+	if err := requireAtLeastOne("id or display_name", in.ID, in.DisplayName); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "AccountGroup", identityKey("display_name", current.DisplayName, current.ID)), nil
 }
 
 func (h *AccountGroupHandler) Export(ctx context.Context, _ AccountGroupState) ([]AccountGroupState, error) {

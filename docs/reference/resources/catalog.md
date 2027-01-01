@@ -44,16 +44,30 @@ Type: `LibreDsc.Databricks/Catalog`
 | `options`                        | object  | No       | Key-value options attached to the catalog.                                                |
 | `_exist`                         | boolean | No       | Whether the instance should exist. Default: `true`.                                       |
 
+Read-only properties carry the `readOnly` keyword in the resource schema.
+The resource returns them; leave them out of the desired state.
+
 On a metastore without default managed storage, `storage_root` is required to
 create a catalog, and the URL must be covered by an existing external
 location. See [About Unity Catalog dependencies][01].
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
-The resource implements a native `test`. Delete removes the catalog with
-force semantics: contained schemas and objects are removed with it.
+The resource implements a native `test`. A catalog declared with
+`_exist: false` is in the desired state when it does not exist. Delete
+removes the catalog with force semantics: contained schemas and objects are
+removed with it.
+
+`delete` supports what-if natively: `dsc resource delete --what-if`, or a
+configuration run with `--what-if` that declares the catalog with
+`_exist: false`, reports the catalog it would remove and removes nothing.
+
+`export` names each instance after its catalog and returns every catalog the
+caller can list. To narrow the result, pass a filter as input, for example
+`--input '{"name": "dev_*"}'`: DSC 3.3 and later apply it to the exported
+instances, matching strings case-insensitively with `*` as a wildcard.
 
 ## Example
 

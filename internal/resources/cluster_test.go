@@ -1,8 +1,11 @@
 package resources
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
+	dsc "github.com/LibreDsc/dsc-go-rdk"
 	"github.com/databricks/sdk-go/clusters/v2"
 )
 
@@ -201,5 +204,82 @@ func TestClusterToStateFixedSize(t *testing.T) {
 	}
 	if state.AutoscaleMinWorkers != 0 || state.AutoscaleMaxWorkers != 0 {
 		t.Errorf("autoscale must stay zero for fixed-size clusters: %+v", state)
+	}
+}
+
+// Both the state and a pointer to it name exported instances.
+var (
+	_ dsc.ExportNamer = ClusterState{}
+	_ dsc.ExportNamer = &ClusterState{}
+)
+
+func TestClusterExportName(t *testing.T) {
+	tests := []struct {
+		name  string
+		want  string
+		state ClusterState
+	}{
+		{name: "name wins over id", state: ClusterState{ClusterID: "0101-120000-abcdefgh", ClusterName: "etl"}, want: "etl"},
+		{name: "id when the cluster has no name", state: ClusterState{ClusterID: "0101-120000-abcdefgh"}, want: "0101-120000-abcdefgh"},
+		{name: "empty state", state: ClusterState{}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.state.ExportName(); got != tt.want {
+				t.Errorf("ExportName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClusterDeleteKeys(t *testing.T) {
+	deleteTests := []struct {
+		name  string
+		want  string
+		state ClusterState
+	}{
+		{name: "running cluster is terminated first", state: ClusterState{ClusterID: "c1", State: "RUNNING"}, want: "cluster_id=c1 (terminate, then permanently delete)"},
+		{name: "pending cluster is terminated first", state: ClusterState{ClusterID: "c1", State: "PENDING"}, want: "cluster_id=c1 (terminate, then permanently delete)"},
+		{name: "terminating cluster is waited for", state: ClusterState{ClusterID: "c1", State: "TERMINATING"}, want: "cluster_id=c1 (terminate, then permanently delete)"},
+		{name: "terminated cluster is only deleted", state: ClusterState{ClusterID: "c1", State: "TERMINATED"}, want: "cluster_id=c1 (permanently delete)"},
+	}
+	for _, tt := range deleteTests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := clusterDeleteKey(&tt.state); got != tt.want {
+				t.Errorf("clusterDeleteKey() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	inputTests := []struct {
+		name  string
+		want  string
+		state ClusterState
+	}{
+		{name: "id wins over name", state: ClusterState{ClusterID: "c1", ClusterName: "etl"}, want: "cluster_id=c1"},
+		{name: "name when there is no id", state: ClusterState{ClusterName: "etl"}, want: "cluster_name=etl"},
+	}
+	for _, tt := range inputTests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := clusterInputKey(&tt.state); got != tt.want {
+				t.Errorf("clusterInputKey() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The validation runs before any client is created, so these cases never
+// reach a workspace.
+func TestClusterDeleteWhatIfValidation(t *testing.T) {
+	messages, err := (&ClusterHandler{}).DeleteWhatIf(t.Context(), ClusterState{})
+	if messages != nil {
+		t.Errorf("messages = %v, want none for invalid input", messages)
+	}
+	var exitErr *dsc.ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != dsc.ExitInvalidInput {
+		t.Fatalf("error = %v, want invalid-input exit code", err)
+	}
+	if !strings.Contains(err.Error(), "cluster_id or cluster_name") {
+		t.Errorf("error = %q, want it to name the identifying properties", err)
 	}
 }

@@ -79,3 +79,29 @@ func TestIsNotFound(t *testing.T) {
 		t.Error("non-API errors and nil must not be reported as not found")
 	}
 }
+
+func TestIsNotFoundBadRequest(t *testing.T) {
+	apiError := func(status int, body string) error {
+		return apierr.FromHTTP(apierr.HTTPInput{StatusCode: status, Body: []byte(body)})
+	}
+	tests := []struct {
+		err  error
+		name string
+		want bool
+	}{
+		{apiError(http.StatusBadRequest, `{"error_code":"INVALID_PARAMETER_VALUE","message":"Cluster 0123-456789-abcdefgh does not exist"}`), "400 naming a missing cluster", true},
+		{apiError(http.StatusBadRequest, `{"error_code":"BAD_REQUEST","message":"Policy not found"}`), "400 not found wording", true},
+		{apiError(http.StatusBadRequest, `{"error_code":"INVALID_PARAMETER_VALUE","message":"Invalid node type"}`), "400 for an invalid value", false},
+		{apiError(http.StatusUnauthorized, `{"message":"Credential was not sent or was of an unsupported type"}`), "401", false},
+		{apiError(http.StatusForbidden, `{"error_code":"PERMISSION_DENIED","message":"User does not have USE CATALOG or the catalog does not exist"}`), "403 mentioning a missing object", false},
+		{apiError(http.StatusTooManyRequests, `{"message":"Too many requests"}`), "429", false},
+		{apiError(http.StatusInternalServerError, `{"message":"backend not found"}`), "500 not found wording", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isNotFound(tt.err); got != tt.want {
+				t.Errorf("isNotFound() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

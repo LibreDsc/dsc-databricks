@@ -36,11 +36,25 @@ the ID from [User][01] or [ServicePrincipal][02] first.
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, because SCIM returns members and
 entitlements with server-populated `display` and `$ref` fields that literal
-comparison would report as drift.
+comparison would report as drift. A group declared with `_exist: false` is
+in the desired state when it does not exist.
+
+`delete` supports what-if natively. `dsc resource delete --what-if`, and
+`dsc config set --what-if` for an instance with `_exist: false`, report the
+group that would be deleted and change nothing.
+
+`export` names each exported instance after its `display_name`. To export a
+subset, pass the properties to match as input. The DSC engine filters the
+result: it compares strings case-insensitively, and `*` matches any run of
+characters. Filtering needs DSC 3.3 or later.
+
+```powershell
+dsc resource export -r LibreDsc.Databricks/Group --input '{"display_name": "data-*"}'
+```
 
 ## Example
 

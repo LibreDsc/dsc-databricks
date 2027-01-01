@@ -57,20 +57,39 @@ Type: `LibreDsc.Databricks/StorageCredential`
 
 ### azure_service_principal
 
-| Name             | Type   | Required | Description                                                                                                        |
-|------------------|--------|----------|--------------------------------------------------------------------------------------------------------------------|
-| `application_id` | string | Yes      | Application (client) ID of the Microsoft Entra application.                                                        |
-| `directory_id`   | string | Yes      | Directory (tenant) ID of the Microsoft Entra application.                                                          |
-| `client_secret`  | string | No       | Client secret of the application. Write-only: the API never returns it, so drift on the secret cannot be detected. |
+| Name             | Type          | Required | Description                                                                                                                                                        |
+|------------------|---------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `application_id` | string        | Yes      | Application (client) ID of the Microsoft Entra application.                                                                                                        |
+| `directory_id`   | string        | Yes      | Directory (tenant) ID of the Microsoft Entra application.                                                                                                          |
+| `client_secret`  | secure string | No       | Client secret of the application. Takes a plain string or a `secureString` value. Write-only: the API never returns it, so drift on the secret cannot be detected. |
+
+`client_secret` is a secure property: give it a `secureString` parameter or
+the `secret()` function directly, and DSC shows `<secureValue>` in its place
+in results and trace messages. A plain string is accepted as well.
+
+Read-only properties carry the `readOnly` keyword in the resource schema.
+The resource returns them; leave them out of the desired state.
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The native `test` normalizes server-computed nested fields (such as
 `credential_id`) and write-only fields (`client_secret`,
 `skip_validation`) before comparing, so a configuration that specifies them
-still converges. Delete removes the credential with force semantics.
+still converges. A credential declared with `_exist: false` is in the
+desired state when it does not exist. Delete removes the credential with
+force semantics.
+
+`delete` supports what-if natively: `dsc resource delete --what-if`, or a
+configuration run with `--what-if` that declares the credential with
+`_exist: false`, reports the credential it would remove and removes nothing.
+
+`export` names each instance after its credential and returns every storage
+credential the caller can list, without secrets. To narrow the result, pass a
+filter as input, for example `--input '{"name": "lake*"}'`: DSC 3.3 and later
+apply it to the exported instances, matching strings case-insensitively with
+`*` as a wildcard.
 
 ## Example
 
@@ -89,6 +108,30 @@ identity:
 
 ```powershell
 dsc resource set -r LibreDsc.Databricks/StorageCredential --input (Get-Content .\credential.json -Raw)
+```
+
+Create a credential for a service principal, taking the client secret from a
+secure parameter so that it never appears in the configuration document or
+in DSC's output:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+parameters:
+  clientSecret:
+    type: secureString
+resources:
+  - name: partner storage credential
+    type: LibreDsc.Databricks/StorageCredential
+    properties:
+      name: partner-storage
+      azure_service_principal:
+        application_id: 11111111-1111-1111-1111-111111111111
+        directory_id: 22222222-2222-2222-2222-222222222222
+        client_secret: "[parameters('clientSecret')]"
+```
+
+```powershell
+dsc config --parameters-file .\credential.parameters.yaml set -f .\credential.dsc.config.yaml
 ```
 
 ## See also

@@ -23,13 +23,26 @@ type ClusterPolicyState struct {
 	MaxClustersPerUser              int64  `json:"max_clusters_per_user,omitempty" description:"Max number of clusters per user that can be active using this policy. If not present, there is no limit."`
 }
 
+// ExportName names an exported policy after its name, or after its policy_id
+// when it has no name.
+func (s ClusterPolicyState) ExportName() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.PolicyID
+}
+
 func clusterPolicyConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/ClusterPolicy",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage Databricks cluster policies.",
 		Tags:        []string{"databricks", "clusterpolicy", "compute"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		ExitCodes:   databricksExitCodes(),
+		// Export lists every policy and ignores its filter argument, so the
+		// engine filters the results.
+		ExportFilter: dsc.ExportFilterEngine,
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks cluster policies.",
 			AllowAdditionalProperties: true,
@@ -90,15 +103,24 @@ func (h *ClusterPolicyHandler) Get(ctx context.Context, in ClusterPolicyState) (
 		logDebugf(MsgLookup, "ClusterPolicy", "policy_id="+in.PolicyID)
 		p, err := w.GetPolicy(ctx, clusterpolicies.GetPolicyRequest{PolicyId: new(in.PolicyID)})
 		if err != nil {
-			logInfof(MsgNotFound, "ClusterPolicy", "policy_id="+in.PolicyID)
-			return dsc.NotFound(ClusterPolicyState{PolicyID: in.PolicyID}, "ClusterPolicy", "policy_id="+in.PolicyID)
+			// Only the API saying that the policy does not exist means
+			// absence; any other failure says nothing about the policy.
+			if isNotFound(err) {
+				logInfof(MsgNotFound, "ClusterPolicy", "policy_id="+in.PolicyID)
+				return dsc.NotFound(ClusterPolicyState{PolicyID: in.PolicyID}, "ClusterPolicy", "policy_id="+in.PolicyID)
+			}
+			return in, fmt.Errorf("failed to get cluster policy by policy_id=%s: %w", in.PolicyID, err)
 		}
 		return policyToState(p), nil
 	}
 
 	logDebugf(MsgLookup, "ClusterPolicy", "name="+in.Name)
 	p, err := findClusterPolicyByName(ctx, w, in.Name)
-	if err != nil || p == nil {
+	if err != nil {
+		// A failed listing or an ambiguous name is an error, not absence.
+		return in, fmt.Errorf("failed to look up cluster policy by name=%s: %w", in.Name, err)
+	}
+	if p == nil {
 		logInfof(MsgNotFound, "ClusterPolicy", "name="+in.Name)
 		return dsc.NotFound(ClusterPolicyState{Name: in.Name}, "ClusterPolicy", "name="+in.Name)
 	}
@@ -233,9 +255,26 @@ func (h *ClusterPolicyHandler) SetWhatIf(ctx context.Context, desired ClusterPol
 	return projectClusterPolicyCreate(&desired, effectiveName), nil
 }
 
+// clusterPolicyInputKey identifies the policy an input refers to in messages.
+func clusterPolicyInputKey(in *ClusterPolicyState) string {
+	if in.PolicyID != "" {
+		return "policy_id=" + in.PolicyID
+	}
+	return "name=" + in.Name
+}
+
 func (h *ClusterPolicyHandler) Delete(ctx context.Context, in ClusterPolicyState) error {
 	if err := requireAtLeastOne("policy_id or name", in.PolicyID, in.Name); err != nil {
 		return err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return err
+	}
+	if !current.ShouldExist() {
+		// Already absent — deleting a missing instance succeeds.
+		return nil
 	}
 
 	w, err := workspaceClient(ctx, clusterpolicies.NewClient)
@@ -243,21 +282,28 @@ func (h *ClusterPolicyHandler) Delete(ctx context.Context, in ClusterPolicyState
 		return err
 	}
 
-	policyID := in.PolicyID
-	if policyID == "" {
-		logDebugf(MsgDelete, "ClusterPolicy", "name="+in.Name)
-		p, err := findClusterPolicyByName(ctx, w, in.Name)
-		if err != nil || p == nil {
-			// Already absent — deleting a missing instance succeeds.
-			logInfof(MsgNotFound, "ClusterPolicy", "name="+in.Name)
-			return nil
-		}
-		policyID = deref(p.PolicyId)
+	logDebugf(MsgDelete, "ClusterPolicy", "policy_id="+current.PolicyID)
+	_, err = w.DeletePolicy(ctx, clusterpolicies.DeletePolicyRequest{PolicyId: new(current.PolicyID)})
+	if isNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the policy.
+func (h *ClusterPolicyHandler) DeleteWhatIf(ctx context.Context, in ClusterPolicyState) ([]string, error) {
+	if err := requireAtLeastOne("policy_id or name", in.PolicyID, in.Name); err != nil {
+		return nil, err
 	}
 
-	logDebugf(MsgDelete, "ClusterPolicy", "policy_id="+policyID)
-	_, err = w.DeletePolicy(ctx, clusterpolicies.DeletePolicyRequest{PolicyId: new(policyID)})
-	return err
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if !current.ShouldExist() {
+		return whatIfDelete(false, "ClusterPolicy", clusterPolicyInputKey(&in)), nil
+	}
+	return whatIfDelete(true, "ClusterPolicy", "policy_id="+current.PolicyID), nil
 }
 
 func (h *ClusterPolicyHandler) Export(ctx context.Context, _ ClusterPolicyState) ([]ClusterPolicyState, error) {

@@ -16,24 +16,32 @@ type CatalogState struct {
 	Name                         string            `json:"name" description:"Name of the catalog. This is the unique identifier used for lookup."`
 	Comment                      string            `json:"comment,omitempty" description:"User-provided free-form text description."`
 	Owner                        string            `json:"owner,omitempty" description:"Username of the current owner of the catalog."`
-	IsolationMode                string            `json:"isolation_mode,omitempty" description:"Whether the catalog is accessible from all workspaces or a specific set. Valid values: ISOLATED, OPEN." enum:"ISOLATED,OPEN"`
+	IsolationMode                string            `json:"isolation_mode,omitempty" description:"Whether the catalog is accessible from all workspaces or a specific set. Valid values: ISOLATED, OPEN." enum:"ISOLATED,OPEN" dsc:"openEnum"`
 	StorageRoot                  string            `json:"storage_root,omitempty" description:"Storage root URL for managed tables within the catalog."`
-	StorageLocation              string            `json:"storage_location,omitempty" description:"Storage location URL (full path) for managed tables within the catalog. (read-only)"`
+	StorageLocation              string            `json:"storage_location,omitempty" description:"Storage location URL (full path) for managed tables within the catalog. (read-only)" dsc:"readOnly"`
 	ConnectionName               string            `json:"connection_name,omitempty" description:"The name of the connection to an external data source."`
 	ProviderName                 string            `json:"provider_name,omitempty" description:"The name of the delta sharing provider."`
 	ShareName                    string            `json:"share_name,omitempty" description:"The name of the share under the share provider."`
-	EnablePredictiveOptimization string            `json:"enable_predictive_optimization,omitempty" description:"Whether predictive optimization should be enabled. Valid values: DISABLE, ENABLE, INHERIT." enum:"DISABLE,ENABLE,INHERIT"`
-	CatalogType                  string            `json:"catalog_type,omitempty" description:"Type of the catalog. (read-only)"`
-	MetastoreID                  string            `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)"`
+	EnablePredictiveOptimization string            `json:"enable_predictive_optimization,omitempty" description:"Whether predictive optimization should be enabled. Valid values: DISABLE, ENABLE, INHERIT." enum:"DISABLE,ENABLE,INHERIT" dsc:"openEnum"`
+	CatalogType                  string            `json:"catalog_type,omitempty" description:"Type of the catalog. (read-only)" dsc:"readOnly"`
+	MetastoreID                  string            `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)" dsc:"readOnly"`
+}
+
+// ExportName names an exported catalog after the catalog itself.
+func (s CatalogState) ExportName() string {
+	return s.Name
 }
 
 func catalogConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/Catalog",
-		Version:     "0.1.0",
-		Description: "Manage Unity Catalog catalogs in a Databricks workspace.",
-		Tags:        []string{"databricks", "catalog", "unitycatalog"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/Catalog",
+		Version:      resourceVersion(),
+		Description:  "Manage Unity Catalog catalogs in a Databricks workspace.",
+		Tags:         []string{"databricks", "catalog", "unitycatalog"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Unity Catalog catalogs.",
 			AllowAdditionalProperties: true,
@@ -78,8 +86,11 @@ func (h *CatalogHandler) Get(ctx context.Context, in CatalogState) (CatalogState
 	logDebugf(MsgLookup, "Catalog", "name="+in.Name)
 	c, err := w.GetCatalog(ctx, catalogs.GetCatalogRequest{NameArg: new(in.Name)})
 	if err != nil {
-		logInfof(MsgNotFound, "Catalog", "name="+in.Name)
-		return dsc.NotFound(CatalogState{Name: in.Name}, "Catalog", "name="+in.Name)
+		if isNotFound(err) {
+			logInfof(MsgNotFound, "Catalog", "name="+in.Name)
+			return dsc.NotFound(CatalogState{Name: in.Name}, "Catalog", "name="+in.Name)
+		}
+		return in, fmt.Errorf("failed to get catalog: %w", err)
 	}
 
 	return catalogInfoToState(c), nil
@@ -206,9 +217,8 @@ func (h *CatalogHandler) Test(ctx context.Context, desired CatalogState) (dsc.Te
 	}
 
 	result := dsc.TestResult[CatalogState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	result.DifferingProperties = dsc.CompareStates(desired, actual)
@@ -239,6 +249,19 @@ func (h *CatalogHandler) Delete(ctx context.Context, in CatalogState) error {
 		Force:   new(true),
 	})
 	return err
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the catalog.
+func (h *CatalogHandler) DeleteWhatIf(ctx context.Context, in CatalogState) ([]string, error) {
+	if err := requireFields(field{"name", in.Name}); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "Catalog", "name="+in.Name), nil
 }
 
 func (h *CatalogHandler) Export(ctx context.Context, _ CatalogState) ([]CatalogState, error) {

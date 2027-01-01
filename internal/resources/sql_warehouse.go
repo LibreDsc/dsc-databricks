@@ -30,22 +30,35 @@ type SqlWarehouseState struct {
 	SpotInstancePolicy      string `json:"spot_instance_policy,omitempty" description:"Spot instance policy: COST_OPTIMIZED or RELIABILITY_OPTIMIZED."`
 	WarehouseType           string `json:"warehouse_type,omitempty" description:"Warehouse type: PRO or CLASSIC. Set PRO with enable_serverless_compute for serverless."`
 	Channel                 string `json:"channel,omitempty" description:"Release channel name: CHANNEL_NAME_CURRENT, CHANNEL_NAME_PREVIEW, or CHANNEL_NAME_PREVIOUS."`
-	State                   string `json:"state,omitempty" description:"Current lifecycle state (STARTING, RUNNING, STOPPING, STOPPED, DELETING, DELETED). (read-only)"`
+	State                   string `json:"state,omitempty" dsc:"readOnly" description:"Current lifecycle state (STARTING, RUNNING, STOPPING, STOPPED, DELETING, DELETED). (read-only)"`
 	AutoStopMins            int    `json:"auto_stop_mins,omitempty" description:"Minutes of idle time before auto-stop. Must be 0 (disable) or >= 10. Defaults to 120."`
 	MinNumClusters          int    `json:"min_num_clusters,omitempty" description:"Minimum available clusters. Must be > 0 and <= min(max_num_clusters, 30). Defaults to 1."`
 	MaxNumClusters          int    `json:"max_num_clusters,omitempty" description:"Maximum clusters for autoscaling. Must be >= min_num_clusters and <= 40."`
-	NumClusters             int    `json:"num_clusters,omitempty" description:"Current number of clusters running for the warehouse. (read-only)"`
+	NumClusters             int    `json:"num_clusters,omitempty" dsc:"readOnly" description:"Current number of clusters running for the warehouse. (read-only)"`
 	EnablePhoton            bool   `json:"enable_photon,omitempty" description:"Whether to use Photon-optimized clusters. Defaults to true."`
 	EnableServerlessCompute bool   `json:"enable_serverless_compute,omitempty" description:"Whether to use serverless compute."`
+}
+
+// ExportName names an exported warehouse after its name, or after its id when
+// it has no name.
+func (s SqlWarehouseState) ExportName() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.ID
 }
 
 func sqlWarehouseConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/SqlWarehouse",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage Databricks SQL warehouses.",
 		Tags:        []string{"databricks", "sqlwarehouse", "sql"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		ExitCodes:   databricksExitCodes(),
+		// Export lists every warehouse and ignores its filter argument, so
+		// the engine filters the results.
+		ExportFilter: dsc.ExportFilterEngine,
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks SQL warehouses.",
 			AllowAdditionalProperties: true,
@@ -121,15 +134,24 @@ func (h *SqlWarehouseHandler) Get(ctx context.Context, in SqlWarehouseState) (Sq
 		logDebugf(MsgLookup, "SqlWarehouse", "id="+in.ID)
 		resp, err := w.GetWarehouse(ctx, warehouses.GetWarehouseRequest{Id: new(in.ID)})
 		if err != nil {
-			logInfof(MsgNotFound, "SqlWarehouse", "id="+in.ID)
-			return dsc.NotFound(SqlWarehouseState{ID: in.ID}, "SqlWarehouse", "id="+in.ID)
+			// Only the API saying that the warehouse does not exist means
+			// absence; any other failure says nothing about the warehouse.
+			if isNotFound(err) {
+				logInfof(MsgNotFound, "SqlWarehouse", "id="+in.ID)
+				return dsc.NotFound(SqlWarehouseState{ID: in.ID}, "SqlWarehouse", "id="+in.ID)
+			}
+			return in, fmt.Errorf("failed to get SQL warehouse by id=%s: %w", in.ID, err)
 		}
 		return warehouseResponseToState(resp), nil
 	}
 
 	logDebugf(MsgLookup, "SqlWarehouse", "name="+in.Name)
 	info, err := findWarehouseByName(ctx, w, in.Name)
-	if err != nil || info == nil {
+	if err != nil {
+		// A failed listing or an ambiguous name is an error, not absence.
+		return in, fmt.Errorf("failed to look up SQL warehouse by name=%s: %w", in.Name, err)
+	}
+	if info == nil {
 		logInfof(MsgNotFound, "SqlWarehouse", "name="+in.Name)
 		return dsc.NotFound(SqlWarehouseState{Name: in.Name}, "SqlWarehouse", "name="+in.Name)
 	}
@@ -315,9 +337,51 @@ func (h *SqlWarehouseHandler) SetWhatIf(ctx context.Context, desired SqlWarehous
 	return projectSqlWarehouseCreate(&desired), nil
 }
 
+// sqlWarehouseInputKey identifies the warehouse an input refers to in
+// messages.
+func sqlWarehouseInputKey(in *SqlWarehouseState) string {
+	if in.ID != "" {
+		return "id=" + in.ID
+	}
+	return "name=" + in.Name
+}
+
+// sqlWarehouseStopsBeforeDelete reports whether Delete has to stop the
+// warehouse, or wait for a stop in progress, before it can delete it.
+func sqlWarehouseStopsBeforeDelete(state string) bool {
+	switch warehouses.EndpointState(state) {
+	case warehouses.EndpointState_Running, warehouses.EndpointState_Starting, warehouses.EndpointState_Stopping:
+		return true
+	default:
+		return false
+	}
+}
+
+// sqlWarehouseDeleteKey identifies an existing warehouse in delete messages
+// and says what Delete does to it: a warehouse that is running, starting or
+// stopping is stopped first.
+func sqlWarehouseDeleteKey(current *SqlWarehouseState) string {
+	key := "id=" + current.ID
+	if sqlWarehouseStopsBeforeDelete(current.State) {
+		return key + " (stop, then delete)"
+	}
+	return key
+}
+
+// Delete stops the warehouse when it is running, starting or stopping, and
+// then deletes it.
 func (h *SqlWarehouseHandler) Delete(ctx context.Context, in SqlWarehouseState) error {
 	if err := requireAtLeastOne("id or name", in.ID, in.Name); err != nil {
 		return err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return err
+	}
+	if !current.ShouldExist() {
+		// Already absent — deleting a missing instance succeeds.
+		return nil
 	}
 
 	w, err := workspaceClient(ctx, warehouses.NewClient)
@@ -325,29 +389,16 @@ func (h *SqlWarehouseHandler) Delete(ctx context.Context, in SqlWarehouseState) 
 		return err
 	}
 
-	warehouseID := in.ID
-	if warehouseID == "" {
-		info, lookupErr := findWarehouseByName(ctx, w, in.Name)
-		if lookupErr != nil || info == nil {
-			// Already absent — deleting a missing instance succeeds.
-			logInfof(MsgNotFound, "SqlWarehouse", "name="+in.Name)
-			return nil
-		}
-		warehouseID = deref(info.Id)
-	}
-
-	logDebugf(MsgDelete, "SqlWarehouse", "id="+warehouseID)
-	// Stop the warehouse first if it is running, then delete it.
-	resp, err := w.GetWarehouse(ctx, warehouses.GetWarehouseRequest{Id: new(warehouseID)})
-	if err != nil {
-		// Warehouse already gone — nothing to do.
-		return nil
-	}
-
-	switch resp.State {
+	warehouseID := current.ID
+	logDebugf(MsgDelete, "SqlWarehouse", sqlWarehouseDeleteKey(&current))
+	switch warehouses.EndpointState(current.State) {
 	case warehouses.EndpointState_Running, warehouses.EndpointState_Starting:
 		wait, err := w.StopWarehouse(ctx, warehouses.StopRequest{Id: new(warehouseID)})
 		if err != nil {
+			if isNotFound(err) {
+				// Deleted by someone else since the lookup.
+				return nil
+			}
 			return fmt.Errorf("failed to stop SQL warehouse: %w", err)
 		}
 		if _, err := wait.Wait(ctx, lro.WithTimeout(warehouseWaitTimeout)); err != nil {
@@ -355,11 +406,11 @@ func (h *SqlWarehouseHandler) Delete(ctx context.Context, in SqlWarehouseState) 
 		}
 	case warehouses.EndpointState_Stopping:
 		err := pollUntil(ctx, warehouseWaitTimeout, warehousePollInterval, func(ctx context.Context) (bool, error) {
-			current, err := w.GetWarehouse(ctx, warehouses.GetWarehouseRequest{Id: new(warehouseID)})
+			polled, err := w.GetWarehouse(ctx, warehouses.GetWarehouseRequest{Id: new(warehouseID)})
 			if err != nil {
 				return false, err
 			}
-			return current.State == warehouses.EndpointState_Stopped, nil
+			return polled.State == warehouses.EndpointState_Stopped, nil
 		})
 		if err != nil {
 			return fmt.Errorf("failed waiting for SQL warehouse to stop: %w", err)
@@ -367,7 +418,27 @@ func (h *SqlWarehouseHandler) Delete(ctx context.Context, in SqlWarehouseState) 
 	}
 
 	_, err = w.DeleteWarehouse(ctx, warehouses.DeleteWarehouseRequest{Id: new(warehouseID)})
+	if isNotFound(err) {
+		return nil
+	}
 	return err
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the warehouse.
+// The message says whether the warehouse would be stopped first.
+func (h *SqlWarehouseHandler) DeleteWhatIf(ctx context.Context, in SqlWarehouseState) ([]string, error) {
+	if err := requireAtLeastOne("id or name", in.ID, in.Name); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if !current.ShouldExist() {
+		return whatIfDelete(false, "SqlWarehouse", sqlWarehouseInputKey(&in)), nil
+	}
+	return whatIfDelete(true, "SqlWarehouse", sqlWarehouseDeleteKey(&current)), nil
 }
 
 func (h *SqlWarehouseHandler) Export(ctx context.Context, _ SqlWarehouseState) ([]SqlWarehouseState, error) {

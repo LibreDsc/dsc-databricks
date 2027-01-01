@@ -41,11 +41,25 @@ Complex values are objects with `value` (required), and optional `display`,
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, for the same reason as [User][01]:
 SCIM complex values carry server-populated fields that literal comparison
-would report as drift.
+would report as drift. An account user declared with `_exist: false` is in
+the desired state when it does not exist.
+
+`delete` supports what-if natively. `dsc resource delete --what-if`, and
+`dsc config set --what-if` for an instance with `_exist: false`, report the
+account user that would be deleted and change nothing.
+
+`export` names each exported instance after its `user_name`. To export a
+subset, pass the properties to match as input. The DSC engine filters the
+result: it compares strings case-insensitively, and `*` matches any run of
+characters. Filtering needs DSC 3.3 or later.
+
+```powershell
+dsc resource export -r LibreDsc.Databricks/AccountUser --input '{"user_name": "*@example.com"}'
+```
 
 ## Example
 

@@ -24,7 +24,7 @@ type ClusterPolicyPermissionState struct {
 	UserName             string `json:"user_name,omitempty" description:"The name of the user to which the permission applies."`
 	GroupName            string `json:"group_name,omitempty" description:"The name of the group to which the permission applies."`
 	ServicePrincipalName string `json:"service_principal_name,omitempty" description:"The application ID of the service principal to which the permission applies."`
-	PermissionLevel      string `json:"permission_level,omitempty" description:"The permission level. Cluster policies support CAN_USE only." enum:"CAN_USE"`
+	PermissionLevel      string `json:"permission_level,omitempty" description:"The permission level. Cluster policies support CAN_USE only." enum:"CAN_USE" dsc:"openEnum"`
 }
 
 // principal returns the principal the permission entry applies to.
@@ -32,13 +32,37 @@ func (s *ClusterPolicyPermissionState) principal() permissionPrincipal {
 	return permissionPrincipal{UserName: s.UserName, GroupName: s.GroupName, ServicePrincipalName: s.ServicePrincipalName}
 }
 
+// ExportName names an exported permission entry after the policy (its name,
+// or its policy_id when the name is not known) and the principal.
+func (s ClusterPolicyPermissionState) ExportName() string {
+	policy := s.PolicyName
+	if policy == "" {
+		policy = s.PolicyID
+	}
+	return joinNonEmpty(" ", policy, s.principal().name())
+}
+
+// clusterPolicyPermissionKey identifies a permission entry in messages: the
+// principal and the policy, by id when it is known and by name otherwise.
+func clusterPolicyPermissionKey(s *ClusterPolicyPermissionState) string {
+	principalType, principalName := s.principal().key()
+	if s.PolicyID != "" {
+		return principalType + "=" + principalName + " policy_id=" + s.PolicyID
+	}
+	return principalType + "=" + principalName + " policy_name=" + s.PolicyName
+}
+
 func clusterPolicyPermissionConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/ClusterPolicyPermission",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage Databricks cluster policy permissions.",
 		Tags:        []string{"databricks", "clusterpolicy", "permissions", "compute"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		ExitCodes:   databricksExitCodes(),
+		// Export walks every policy and ignores its filter argument, so the
+		// engine filters the results.
+		ExportFilter: dsc.ExportFilterEngine,
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks cluster policy permissions.",
 			AllowAdditionalProperties: true,
@@ -175,8 +199,10 @@ func newClusterPolicyPermissionClients(ctx context.Context) (*clusterPolicyPermi
 	return &clusterPolicyPermissionClients{policies: w, acl: acl}, nil
 }
 
-func (c *clusterPolicyPermissionClients) getPermissions(ctx context.Context, policyID string) (*accessmanagement.PermissionsResponse, error) {
-	return getObjectPermissions(ctx, c.acl, clusterPolicyPermissionObjectType, policyID)
+// readPermissions reads the access control list of a policy. found is false
+// when the policy does not exist; see readObjectPermissions.
+func (c *clusterPolicyPermissionClients) readPermissions(ctx context.Context, policyID string) (perms *accessmanagement.PermissionsResponse, found bool, err error) {
+	return readObjectPermissions(ctx, c.acl, clusterPolicyPermissionObjectType, policyID)
 }
 
 // resolveClusterPolicy returns the id and name of the policy a state refers
@@ -219,7 +245,11 @@ func (h *ClusterPolicyPermissionHandler) Get(ctx context.Context, in ClusterPoli
 	}
 
 	policyID, policyName, err := resolveClusterPolicy(ctx, c.policies, in.PolicyID, in.PolicyName)
-	if err != nil || policyID == "" {
+	if err != nil {
+		// A failed listing or an ambiguous name is an error, not absence.
+		return in, fmt.Errorf("failed to look up cluster policy by policy_name=%s: %w", in.PolicyName, err)
+	}
+	if policyID == "" {
 		logInfof(MsgNotFound, "ClusterPolicyPermission", "policy_name="+in.PolicyName)
 		return dsc.NotFound(notFoundState(in.PolicyID, in.PolicyName), "ClusterPolicyPermission", "policy_name="+in.PolicyName)
 	}
@@ -227,8 +257,12 @@ func (h *ClusterPolicyPermissionHandler) Get(ctx context.Context, in ClusterPoli
 	principalType, principalName := in.principal().key()
 	logDebugf(MsgLookup, "ClusterPolicyPermission", principalType+"="+principalName+" policy_id="+policyID)
 
-	perms, err := c.getPermissions(ctx, policyID)
+	perms, found, err := c.readPermissions(ctx, policyID)
 	if err != nil {
+		return in, err
+	}
+	if !found {
+		// The policy itself does not exist, so nobody holds a permission on it.
 		logInfof(MsgNotFound, "ClusterPolicyPermission", "policy_id="+policyID)
 		return dsc.NotFound(notFoundState(policyID, policyName), "ClusterPolicyPermission", "policy_id="+policyID)
 	}
@@ -322,7 +356,10 @@ func (h *ClusterPolicyPermissionHandler) Delete(ctx context.Context, in ClusterP
 	}
 
 	policyID, _, err := resolveClusterPolicy(ctx, c.policies, in.PolicyID, in.PolicyName)
-	if err != nil || policyID == "" {
+	if err != nil {
+		return fmt.Errorf("failed to look up cluster policy by policy_name=%s: %w", in.PolicyName, err)
+	}
+	if policyID == "" {
 		// Policy not found — nothing to delete.
 		logInfof(MsgNotFound, "ClusterPolicyPermission", "policy_name="+in.PolicyName)
 		return nil
@@ -331,9 +368,12 @@ func (h *ClusterPolicyPermissionHandler) Delete(ctx context.Context, in ClusterP
 	principalType, principalName := in.principal().key()
 
 	// GET current permissions so we can rebuild the list without the target entry.
-	perms, err := c.getPermissions(ctx, policyID)
+	perms, found, err := c.readPermissions(ctx, policyID)
 	if err != nil {
-		// Cannot read permissions — nothing to delete.
+		return err
+	}
+	if !found {
+		// The policy is gone, and its permissions with it.
 		logInfof(MsgNotFound, "ClusterPolicyPermission", "policy_id="+policyID)
 		return nil
 	}
@@ -355,6 +395,21 @@ func (h *ClusterPolicyPermissionHandler) Delete(ctx context.Context, in ClusterP
 	return err
 }
 
+// DeleteWhatIf predicts what Delete would do without rewriting the
+// permissions of the policy. Get finds the entry exactly when Delete would
+// remove it: the principal holds a direct permission on the policy.
+func (h *ClusterPolicyPermissionHandler) DeleteWhatIf(ctx context.Context, in ClusterPolicyPermissionState) ([]string, error) {
+	if err := validateClusterPolicyPermissionIdentity(&in); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "ClusterPolicyPermission", clusterPolicyPermissionKey(&current)), nil
+}
+
 func (h *ClusterPolicyPermissionHandler) Export(ctx context.Context, _ ClusterPolicyPermissionState) ([]ClusterPolicyPermissionState, error) {
 	c, err := newClusterPolicyPermissionClients(ctx)
 	if err != nil {
@@ -372,10 +427,15 @@ func (h *ClusterPolicyPermissionHandler) Export(ctx context.Context, _ ClusterPo
 		// The built-in default policies are included: their permissions can be
 		// managed even though the policies themselves cannot be created or deleted.
 		policyID := deref(resp.Policies[i].PolicyId)
-		perms, err := c.getPermissions(ctx, policyID)
+		perms, found, err := c.readPermissions(ctx, policyID)
 		if err != nil {
-			logDebugf(MsgSkipping, "ClusterPolicyPermission", "policy_id="+policyID, err.Error())
+			// One policy whose permissions cannot be read does not sink the
+			// export of the others.
+			logWarnf(MsgExportSkipped, "ClusterPolicyPermission", "policy_id="+policyID, err.Error())
 			continue
+		}
+		if !found {
+			continue // Deleted since the listing.
 		}
 		all = append(all, clusterPolicyPermissionStates(policyID, deref(resp.Policies[i].Name), perms.AccessControlList)...)
 	}

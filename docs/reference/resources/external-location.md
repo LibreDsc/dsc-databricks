@@ -43,14 +43,27 @@ Type: `LibreDsc.Databricks/ExternalLocation`
 `read_only` and `fallback` are always sent to the API, so setting either to
 `false` enforces that value rather than leaving the server default in place.
 
+Read-only properties carry the `readOnly` keyword in the resource schema.
+The resource returns them; leave them out of the desired state.
+
 `skip_validation` is a write-only behavior toggle. The API never returns it,
 so specifying it produces reported drift on `test`.
 
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
+
+`delete` supports what-if natively: `dsc resource delete --what-if`, or a
+configuration run with `--what-if` that declares the location with
+`_exist: false`, reports the location it would remove and removes nothing.
+
+`export` names each instance after its location and returns every external
+location the caller can list. To narrow the result, pass a filter as input,
+for example `--input '{"credential_name": "example-storage-credential"}'`: DSC
+3.3 and later apply it to the exported instances, matching strings
+case-insensitively with `*` as a wildcard.
 
 ## Example
 

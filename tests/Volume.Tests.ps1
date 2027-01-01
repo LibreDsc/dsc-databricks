@@ -43,6 +43,7 @@ Describe 'Databricks Volume Resource' -Tag 'Databricks', 'Volume', 'UnityCatalog
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -157,6 +158,25 @@ Describe 'Databricks Volume Resource' -Tag 'Databricks', 'Volume', 'UnityCatalog
         }
     }
 
+    Context 'Test Operation' -Tag 'Test' {
+        BeforeEach {
+            if (-not $script:ucEnv) { Set-ItResult -Skipped -Because 'the Unity Catalog fixture was not provisioned' }
+        }
+
+        It 'should report inDesiredState=true for an absent volume declared with _exist=false' {
+            $inputJson = @{
+                name         = New-TestVolumeName
+                catalog_name = $script:ucEnv.CatalogName
+                schema_name  = $script:ucEnv.SchemaName
+                _exist       = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/Volume --input $inputJson | ConvertFrom-Json
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
+    }
+
     Context 'WhatIf Operation' -Tag 'WhatIf' {
         BeforeEach {
             if (-not $script:ucEnv) { Set-ItResult -Skipped -Because 'the Unity Catalog fixture was not provisioned' }
@@ -186,6 +206,30 @@ Describe 'Databricks Volume Resource' -Tag 'Databricks', 'Volume', 'UnityCatalog
             } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Volume --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict volume deletion without deleting anything' {
+            if (-not $script:volumeCreated) { Set-ItResult -Skipped -Because 'the volume fixture was not created' }
+            $inputJson = @{
+                name         = $script:testVolumeName
+                catalog_name = $script:ucEnv.CatalogName
+                schema_name  = $script:ucEnv.SchemaName
+            } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Volume --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testVolumeName))
+        }
+
+        It 'should not have deleted the volume' {
+            if (-not $script:volumeCreated) { Set-ItResult -Skipped -Because 'the volume fixture was not created' }
+            $inputJson = @{
+                name         = $script:testVolumeName
+                catalog_name = $script:ucEnv.CatalogName
+                schema_name  = $script:ucEnv.SchemaName
+            } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/Volume --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

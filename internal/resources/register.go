@@ -33,4 +33,12 @@ func RegisterAll(m *dsc.Manager) {
 	dsc.MustRegister(m, dsc.MustResource[WorkspaceSettingState](&WorkspaceSettingHandler{}, workspaceSettingConfig()))
 	dsc.MustRegister(m, dsc.MustResource[AccountSettingState](&AccountSettingHandler{}, accountSettingConfig()))
 	dsc.MustRegister(m, dsc.MustResource[WorkspaceAssignmentState](&WorkspaceAssignmentHandler{}, workspaceAssignmentConfig()))
+	dsc.MustRegister(m, dsc.MustResource[InstancePoolState](&InstancePoolHandler{}, instancePoolConfig()))
+	dsc.MustRegister(m, dsc.MustResource[GlobalInitScriptState](&GlobalInitScriptHandler{}, globalInitScriptConfig()))
+	dsc.MustRegister(m, dsc.MustResource[AccountServicePrincipalState](&AccountServicePrincipalHandler{}, accountServicePrincipalConfig()))
+	dsc.MustRegister(m, dsc.MustResource[GitCredentialState](&GitCredentialHandler{}, gitCredentialConfig()))
+	dsc.MustRegister(m, dsc.MustResource[WorkspaceBindingState](&WorkspaceBindingHandler{}, workspaceBindingConfig()))
+	dsc.MustRegister(m, dsc.MustResource[NotificationDestinationState](&NotificationDestinationHandler{}, notificationDestinationConfig()))
+	dsc.MustRegister(m, dsc.MustResource[IpAccessListState](&IpAccessListHandler{}, ipAccessListConfig()))
+	dsc.MustRegister(m, dsc.MustResource[PermissionState](&PermissionHandler{}, permissionConfig()))
 }

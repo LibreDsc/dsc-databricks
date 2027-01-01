@@ -403,6 +403,13 @@ func TestAccountSettingInputValidation(t *testing.T) {
 		t.Run("delete "+tt.name, func(t *testing.T) {
 			assertInvalidInputContains(t, h.Delete(ctx, tt.state), tt.wantMessage)
 		})
+		t.Run("delete what-if "+tt.name, func(t *testing.T) {
+			messages, err := h.DeleteWhatIf(ctx, tt.state)
+			assertInvalidInputContains(t, err, tt.wantMessage)
+			if messages != nil {
+				t.Errorf("messages = %v, want none on a validation error", messages)
+			}
+		})
 	}
 
 	writes := []struct {
@@ -447,6 +454,24 @@ func TestAccountSettingDeleteIsNoOp(t *testing.T) {
 			if err := h.Delete(context.Background(), state); err != nil {
 				t.Errorf("Delete() = %v, want nil", err)
 			}
+			// The what-if of a no-op predicts no change and, like Delete,
+			// needs no client.
+			messages, err := h.DeleteWhatIf(context.Background(), state)
+			if err != nil {
+				t.Errorf("DeleteWhatIf() error = %v, want nil", err)
+			}
+			if len(messages) != 0 {
+				t.Errorf("DeleteWhatIf() = %v, want no messages for a no-op", messages)
+			}
 		})
+	}
+}
+
+func TestAccountSettingExportName(t *testing.T) {
+	if got := (AccountSettingState{SettingName: "restrict_workspace_admins", Value: "ALLOW_ALL"}).ExportName(); got != "restrict_workspace_admins" {
+		t.Errorf("ExportName() = %q, want the setting name", got)
+	}
+	if got := (AccountSettingState{}).ExportName(); got != "" {
+		t.Errorf("ExportName() = %q, want empty for a state without a name", got)
 	}
 }

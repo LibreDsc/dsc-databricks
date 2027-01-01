@@ -50,6 +50,7 @@ Describe 'Databricks Catalog Resource' -Tag 'Databricks', 'Catalog' -Skip:(!$scr
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -154,6 +155,17 @@ Describe 'Databricks Catalog Resource' -Tag 'Databricks', 'Catalog' -Skip:(!$scr
             $result.inDesiredState | Should -Be $false
             $result.differingProperties | Should -Contain 'comment'
         }
+
+        It 'should report inDesiredState=true for an absent catalog declared with _exist=false' {
+            $inputJson = @{
+                name   = New-TestCatalogName
+                _exist = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/Catalog --input $inputJson | ConvertFrom-Json
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' -Skip:(!$script:catalogStorageAvailable) {
@@ -186,6 +198,20 @@ Describe 'Databricks Catalog Resource' -Tag 'Databricks', 'Catalog' -Skip:(!$scr
             $inputJson = @{ name = $script:whatIfCatalogName } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Catalog --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict catalog deletion without deleting anything' -Skip:(!$script:catalogStorageAvailable) {
+            $inputJson = @{ name = $script:testCatalogName } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Catalog --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testCatalogName))
+        }
+
+        It 'should not have deleted the catalog' -Skip:(!$script:catalogStorageAvailable) {
+            $inputJson = @{ name = $script:testCatalogName } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/Catalog --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

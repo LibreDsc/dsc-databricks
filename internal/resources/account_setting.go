@@ -17,13 +17,22 @@ type AccountSettingState struct {
 	Value string `json:"value" dsc:"optional" description:"The setting value, always as a string. For boolean settings use 'true' or 'false'. For restrict_workspace_admins use the enum constant ALLOW_ALL or RESTRICT_TOKENS_AND_JOB_RUN_AS."`
 }
 
+// ExportName names an exported setting after the setting itself.
+func (s AccountSettingState) ExportName() string {
+	return s.SettingName
+}
+
 func accountSettingConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/AccountSetting",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage Databricks account-level settings.",
 		Tags:        []string{"databricks", "settings", "account"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		ExitCodes:   databricksExitCodes(),
+		// Export reads every supported setting and ignores its filter
+		// argument, so the engine filters the results.
+		ExportFilter: dsc.ExportFilterEngine,
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks account-level settings.",
 			AllowAdditionalProperties: true,
@@ -193,16 +202,37 @@ func (h *AccountSettingHandler) Delete(_ context.Context, in AccountSettingState
 	return nil
 }
 
+// DeleteWhatIf reports what Delete would do. After the same validation as
+// Delete there is nothing to predict: Delete is a no-op — a setting cannot be
+// removed and is not reset either — so it returns no messages and makes no
+// API call that could fail where Delete itself would succeed.
+func (h *AccountSettingHandler) DeleteWhatIf(_ context.Context, in AccountSettingState) ([]string, error) {
+	if err := requireFields(field{"setting_name", in.SettingName}); err != nil {
+		return nil, err
+	}
+	if _, err := lookupSettingDef(accountSettingRegistry, in.SettingName); err != nil {
+		return nil, err
+	}
+	logDebugf(MsgSkipping, "AccountSetting", "delete of setting_name="+in.SettingName, "settings cannot be deleted; the value stays as it is")
+	return nil, nil
+}
+
 func (h *AccountSettingHandler) Export(ctx context.Context, _ AccountSettingState) ([]AccountSettingState, error) {
+	logDebugf(MsgListAll, "AccountSetting")
 	var all []AccountSettingState
+	var failures []settingExportFailure
 	for _, name := range settingNames(accountSettingRegistry) {
 		state, err := h.Get(ctx, AccountSettingState{SettingName: name})
 		if err != nil {
-			// Skip settings where we don't have permission.
-			logInfof(MsgSkipping, "AccountSetting", name, err)
+			failures = append(failures, settingExportFailure{name: name, err: err})
 			continue
 		}
 		all = append(all, state)
+	}
+	// See settleSettingExport: nothing readable is an error, a partly
+	// readable account exports what it can and warns about the rest.
+	if err := settleSettingExport("AccountSetting", len(all), failures); err != nil {
+		return nil, err
 	}
 	return all, nil
 }

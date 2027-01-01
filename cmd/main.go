@@ -8,7 +8,8 @@ import (
 
 func main() {
 	m := dsc.NewManager("dsc-databricks",
-		dsc.WithDescription("Microsoft DSC v3 resources for Databricks"))
+		dsc.WithDescription("Microsoft DSC v3 resources for Databricks"),
+		dsc.WithAuthor("LibreDsc"))
 	resources.RegisterAll(m)
 	m.Main()
 }

@@ -37,13 +37,31 @@ Privileges are returned in sorted order.
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The native `test` compares the privilege list as a set: the same privileges
-in a different order are in the desired state. Export is bounded to
+in a different order are in the desired state. A grant declared with
+`_exist: false` is in the desired state when the principal holds no direct
+privileges on the securable.
+
+`get` reports `_exist: false` when the principal holds no direct privileges
+or the securable does not exist. A securable whose grants the caller may
+not read is an error.
+
+`delete` supports what-if natively: `dsc resource delete --what-if`, or a
+configuration run with `--what-if` that declares the grant with
+`_exist: false`, reports the privileges it would revoke and revokes nothing.
+
+`export` names each instance by securable type, securable name, and principal,
+for example `catalog engineering data-engineers`. It is bounded to
 metastore-level securables — catalogs, external locations, storage
-credentials, service credentials, and connections. Grants on schemas,
-tables, and volumes are not exported.
+credentials, service credentials, and connections. Grants on schemas, tables,
+and volumes are not exported. A kind of securable that cannot be listed, or a
+securable whose grants cannot be read, is left out with a warning; the export
+fails only when no kind can be listed. To narrow the result, pass a filter as
+input, for example `--input '{"principal": "data-engineers"}'`: DSC 3.3 and
+later apply it to the exported instances, matching strings case-insensitively
+with `*` as a wildcard.
 
 ## Example
 

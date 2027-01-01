@@ -37,6 +37,9 @@ Type: `LibreDsc.Databricks/Volume`
 | `metastore_id`     | string  | No       | Unique identifier of the parent metastore. Read-only.                                                             |
 | `_exist`           | boolean | No       | Whether the instance should exist. Default: `true`.                                                               |
 
+Read-only properties carry the `readOnly` keyword in the resource schema.
+The resource returns them; leave them out of the desired state.
+
 `volume_type` and `storage_location` are create-only: the API rejects
 changes to them, so `set` leaves them untouched on an existing volume.
 Changing either means deleting and recreating the volume, which for a
@@ -44,10 +47,20 @@ Changing either means deleting and recreating the volume, which for a
 
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
-No native `test`. The DSC engine synthesizes it from `get`. Export walks the
-catalog hierarchy, so catalogs the caller cannot enumerate are skipped.
+No native `test`. The DSC engine synthesizes it from `get`.
+
+`delete` supports what-if natively: `dsc resource delete --what-if`, or a
+configuration run with `--what-if` that declares the volume with
+`_exist: false`, reports the volume it would remove and removes nothing.
+
+`export` names each instance `catalog_name.schema_name.name`. It walks the
+catalog hierarchy with one list call per schema; a catalog or schema that
+cannot be listed is left out with a warning. To narrow the result, pass a
+filter as input, for example `--input '{"catalog_name": "engineering"}'`: DSC
+3.3 and later apply it to the exported instances, matching strings
+case-insensitively with `*` as a wildcard.
 
 ## Example
 

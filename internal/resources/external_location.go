@@ -18,21 +18,28 @@ type ExternalLocationState struct {
 	CredentialName string `json:"credential_name,omitempty" description:"Name of the storage credential used with this location. Required when creating."`
 	Comment        string `json:"comment,omitempty" description:"User-provided free-form text description."`
 	Owner          string `json:"owner,omitempty" description:"Username of the current owner of the external location."`
-	IsolationMode  string `json:"isolation_mode,omitempty" description:"Whether the location is accessible from all workspaces or a specific set. Valid values: ISOLATION_MODE_ISOLATED, ISOLATION_MODE_OPEN." enum:"ISOLATION_MODE_ISOLATED,ISOLATION_MODE_OPEN"`
-	CredentialID   string `json:"credential_id,omitempty" description:"Unique identifier of the storage credential used with this location. (read-only)"`
-	MetastoreID    string `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)"`
+	IsolationMode  string `json:"isolation_mode,omitempty" description:"Whether the location is accessible from all workspaces or a specific set. Valid values: ISOLATION_MODE_ISOLATED, ISOLATION_MODE_OPEN." enum:"ISOLATION_MODE_ISOLATED,ISOLATION_MODE_OPEN" dsc:"openEnum"`
+	CredentialID   string `json:"credential_id,omitempty" description:"Unique identifier of the storage credential used with this location. (read-only)" dsc:"readOnly"`
+	MetastoreID    string `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)" dsc:"readOnly"`
 	ReadOnly       bool   `json:"read_only" dsc:"optional" description:"Whether the external location is read-only."`
 	Fallback       bool   `json:"fallback" dsc:"optional" description:"Whether to enable fallback mode, serving requests through cluster/warehouse credentials when access fails."`
 	SkipValidation bool   `json:"skip_validation,omitempty" description:"Skip validation of the location's storage credential when creating or updating. Write-only behavior toggle: specifying it causes reported drift in test."`
 }
 
+// ExportName names an exported external location after the location.
+func (s ExternalLocationState) ExportName() string {
+	return s.Name
+}
+
 func externalLocationConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/ExternalLocation",
-		Version:     "0.1.0",
-		Description: "Manage Unity Catalog external locations in a Databricks workspace.",
-		Tags:        []string{"databricks", "externallocation", "unitycatalog", "storage"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/ExternalLocation",
+		Version:      resourceVersion(),
+		Description:  "Manage Unity Catalog external locations in a Databricks workspace.",
+		Tags:         []string{"databricks", "externallocation", "unitycatalog", "storage"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Unity Catalog external locations.",
 			AllowAdditionalProperties: true,
@@ -73,8 +80,11 @@ func (h *ExternalLocationHandler) Get(ctx context.Context, in ExternalLocationSt
 	logDebugf(MsgLookup, "ExternalLocation", "name="+in.Name)
 	e, err := w.GetExternalLocation(ctx, externallocations.GetExternalLocationRequest{NameArg: new(in.Name)})
 	if err != nil {
-		logInfof(MsgNotFound, "ExternalLocation", "name="+in.Name)
-		return dsc.NotFound(ExternalLocationState{Name: in.Name}, "ExternalLocation", "name="+in.Name)
+		if isNotFound(err) {
+			logInfof(MsgNotFound, "ExternalLocation", "name="+in.Name)
+			return dsc.NotFound(ExternalLocationState{Name: in.Name}, "ExternalLocation", "name="+in.Name)
+		}
+		return in, fmt.Errorf("failed to get external location: %w", err)
 	}
 
 	return externalLocationInfoToState(e), nil
@@ -251,6 +261,20 @@ func (h *ExternalLocationHandler) Delete(ctx context.Context, in ExternalLocatio
 		Force:   new(true),
 	})
 	return err
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the external
+// location.
+func (h *ExternalLocationHandler) DeleteWhatIf(ctx context.Context, in ExternalLocationState) ([]string, error) {
+	if err := requireFields(field{"name", in.Name}); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "ExternalLocation", "name="+in.Name), nil
 }
 
 func (h *ExternalLocationHandler) Export(ctx context.Context, _ ExternalLocationState) ([]ExternalLocationState, error) {

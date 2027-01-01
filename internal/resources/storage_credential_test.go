@@ -1,6 +1,8 @@
 package resources
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
@@ -241,5 +243,114 @@ func TestNormalizeStorageCredentialDesiredServicePrincipal(t *testing.T) {
 	}
 	if diff := dsc.CompareStates(norm, actual); len(diff) != 0 {
 		t.Errorf("normalized compare = %v, want no drift", diff)
+	}
+}
+
+// TestAzureServicePrincipalClientSecretForms guards the two input forms of
+// the secret: a plain string, and the wrapper object the DSC engine passes
+// for a secureString parameter or the secret() function. Both must reach the
+// API request as the bare value.
+func TestAzureServicePrincipalClientSecretForms(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{"plain string", `{"application_id":"app","directory_id":"dir","client_secret":"s3cr3t"}`},
+		{"secure wrapper", `{"application_id":"app","directory_id":"dir","client_secret":{"secureString":"s3cr3t"}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var asp AzureServicePrincipalState
+			if err := json.Unmarshal([]byte(tt.input), &asp); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if asp.ClientSecret.Value() != "s3cr3t" {
+				t.Errorf("client_secret = %q, want the secret value", asp.ClientSecret.Value())
+			}
+			if got := deref(aspStateToSdk(&asp).ClientSecret); got != "s3cr3t" {
+				t.Errorf("request ClientSecret = %q, want the bare secret value", got)
+			}
+		})
+	}
+
+	t.Run("omitted secret is not sent", func(t *testing.T) {
+		var asp AzureServicePrincipalState
+		if err := json.Unmarshal([]byte(`{"application_id":"app","directory_id":"dir"}`), &asp); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if aspStateToSdk(&asp).ClientSecret != nil {
+			t.Error("ClientSecret must be omitted from the request when no secret is given")
+		}
+	})
+}
+
+// TestStorageCredentialStateNeverEmitsPlainSecret guards the output side: a
+// state read from the API has no client_secret at all, and a state that does
+// carry one marshals it in the wrapper form the engine redacts.
+func TestStorageCredentialStateNeverEmitsPlainSecret(t *testing.T) {
+	state := storageCredentialInfoToState(&uccredentials.StorageCredentialInfo{
+		Name: new("cred"),
+		Credential: &uccredentials.StorageCredentialInfo_Credential_AzureServicePrincipal{
+			AzureServicePrincipal: uccredentials.AzureServicePrincipal{
+				ApplicationId: new("app"), DirectoryId: new("dir"), ClientSecret: new("from-api"),
+			},
+		},
+	})
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(data), "client_secret") || strings.Contains(string(data), "from-api") {
+		t.Errorf("state read from the API must not carry client_secret: %s", data)
+	}
+
+	state.AzureServicePrincipal.ClientSecret = "s3cr3t"
+	data, err = json.Marshal(state)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(data), `"client_secret":{"secureString":"s3cr3t"}`) {
+		t.Errorf("a secret in output must use the secure wrapper form: %s", data)
+	}
+}
+
+func TestProjectStorageCredentialCreateDropsSecret(t *testing.T) {
+	desired := StorageCredentialState{
+		Name:                  "cred",
+		Owner:                 "owner@example.com",
+		AzureServicePrincipal: &AzureServicePrincipalState{ApplicationID: "app", DirectoryID: "dir", ClientSecret: "s3cr3t"},
+	}
+
+	projected := projectStorageCredentialCreate(&desired)
+
+	if projected.AzureServicePrincipal == nil || projected.AzureServicePrincipal.ApplicationID != "app" {
+		t.Fatalf("service principal block not projected: %+v", projected.AzureServicePrincipal)
+	}
+	if projected.AzureServicePrincipal.ClientSecret != "" {
+		t.Error("a projected state must not carry client_secret, like the state Set returns from Get")
+	}
+	if desired.AzureServicePrincipal.ClientSecret.Value() != "s3cr3t" {
+		t.Error("projection must not mutate the desired state")
+	}
+	if projected.ID != "" || projected.MetastoreID != "" {
+		t.Errorf("server-computed fields must stay empty: %+v", projected)
+	}
+	assertExistTrue(t, projected.Exist)
+}
+
+func TestStorageCredentialStateExportName(t *testing.T) {
+	if got := (StorageCredentialState{Name: "lake-cred"}).ExportName(); got != "lake-cred" {
+		t.Errorf("ExportName() = %q, want lake-cred", got)
+	}
+	if got := (StorageCredentialState{}).ExportName(); got != "" {
+		t.Errorf("ExportName() without a name = %q, want empty so the engine generates one", got)
+	}
+}
+
+func TestStorageCredentialDeleteWhatIfRequiresName(t *testing.T) {
+	messages, err := (&StorageCredentialHandler{}).DeleteWhatIf(t.Context(), StorageCredentialState{})
+	assertUCInvalidInput(t, err)
+	if messages != nil {
+		t.Errorf("messages = %v, want none on invalid input", messages)
 	}
 }

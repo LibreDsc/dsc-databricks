@@ -41,10 +41,27 @@ not the display name.
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, because SCIM complex values carry
-server-populated fields that literal comparison would report as drift.
+server-populated fields that literal comparison would report as drift. A
+service principal declared with `_exist: false` is in the desired state when
+it does not exist.
+
+`delete` supports what-if natively. `dsc resource delete --what-if`, and
+`dsc config set --what-if` for an instance with `_exist: false`, report the
+service principal that would be deleted and change nothing.
+
+`export` names each exported instance after its `display_name`. Display
+names are not unique: the second service principal with the same name is
+exported as `<display_name> (2)`, and so on. To export a subset, pass the
+properties to match as input. The DSC engine filters the result: it compares
+strings case-insensitively, and `*` matches any run of characters. Filtering
+needs DSC 3.3 or later.
+
+```powershell
+dsc resource export -r LibreDsc.Databricks/ServicePrincipal --input '{"display_name": "ci-*"}'
+```
 
 ## Example
 

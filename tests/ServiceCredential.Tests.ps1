@@ -56,6 +56,7 @@ Describe 'Databricks ServiceCredential Resource' -Tag 'Databricks', 'ServiceCred
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -167,6 +168,17 @@ Describe 'Databricks ServiceCredential Resource' -Tag 'Databricks', 'ServiceCred
             $result.inDesiredState | Should -Be $false
             $result.differingProperties | Should -Contain 'comment'
         }
+
+        It 'should report inDesiredState=true for an absent credential declared with _exist=false' {
+            $inputJson = @{
+                name   = New-TestServiceCredentialName
+                _exist = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/ServiceCredential --input $inputJson | ConvertFrom-Json
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'WhatIf Operation' -Tag 'WhatIf' {
@@ -186,6 +198,22 @@ Describe 'Databricks ServiceCredential Resource' -Tag 'Databricks', 'ServiceCred
             $inputJson = @{ name = $script:whatIfCredentialName } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/ServiceCredential --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict credential deletion without deleting anything' {
+            if (-not $script:credentialCreated) { Set-ItResult -Skipped -Because 'the service credential fixture was not created' }
+            $inputJson = @{ name = $script:testCredentialName } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/ServiceCredential --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testCredentialName))
+        }
+
+        It 'should not have deleted the credential' {
+            if (-not $script:credentialCreated) { Set-ItResult -Skipped -Because 'the service credential fixture was not created' }
+            $inputJson = @{ name = $script:testCredentialName } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/ServiceCredential --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

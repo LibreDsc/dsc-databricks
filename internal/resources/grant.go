@@ -18,7 +18,7 @@ import (
 // single Unity Catalog securable.
 type GrantState struct {
 	dsc.ExistProperty
-	SecurableType string   `json:"securable_type" description:"Type of the securable (lowercase)." enum:"catalog,clean_room,connection,credential,external_location,external_metadata,function,metastore,pipeline,provider,recipient,schema,share,staging_table,storage_credential,table,volume"`
+	SecurableType string   `json:"securable_type" description:"Type of the securable (lowercase)." enum:"catalog,clean_room,connection,credential,external_location,external_metadata,function,metastore,pipeline,provider,recipient,schema,share,staging_table,storage_credential,table,volume" dsc:"openEnum"`
 	FullName      string   `json:"full_name" description:"Full name of the securable (e.g. 'main', 'main.default', or 'main.default.my_table')."`
 	Principal     string   `json:"principal" description:"User email, group name, or service principal application ID the privileges are granted to."`
 	Privileges    []string `json:"privileges,omitempty" description:"Privileges the principal holds directly on the securable (e.g. USE_CATALOG, SELECT, ALL_PRIVILEGES). Order-insensitive. Required for set."`
@@ -29,13 +29,22 @@ func grantKey(securableType, fullName, principal string) string {
 	return "securable=" + securableType + "/" + fullName + " principal=" + principal
 }
 
+// ExportName names an exported grant by its identifying triple: securable
+// type, securable name, and principal.
+func (s GrantState) ExportName() string {
+	return joinNonEmpty(" ", s.SecurableType, s.FullName, s.Principal)
+}
+
 func grantConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/Grant",
-		Version:     "0.1.0",
-		Description: "Manage Unity Catalog privilege grants for a principal on a securable.",
-		Tags:        []string{"databricks", "grant", "unitycatalog", "permissions"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/Grant",
+		Version:      resourceVersion(),
+		Description:  "Manage Unity Catalog privilege grants for a principal on a securable.",
+		Tags:         []string{"databricks", "grant", "unitycatalog", "permissions"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Unity Catalog privilege grants.",
 			AllowAdditionalProperties: true,
@@ -118,12 +127,16 @@ func (h *GrantHandler) Get(ctx context.Context, in GrantState) (GrantState, erro
 	logDebugf(MsgLookup, "Grant", key)
 	assignments, err := listGrantAssignments(ctx, g, secType, in.FullName, in.Principal)
 	if err != nil {
-		logInfof(MsgNotFound, "Grant", key)
-		return dsc.NotFound(GrantState{
-			SecurableType: secType,
-			FullName:      in.FullName,
-			Principal:     in.Principal,
-		}, "Grant", key)
+		if isNotFound(err) {
+			// The securable itself does not exist, so nothing is granted on it.
+			logInfof(MsgNotFound, "Grant", key)
+			return dsc.NotFound(GrantState{
+				SecurableType: secType,
+				FullName:      in.FullName,
+				Principal:     in.Principal,
+			}, "Grant", key)
+		}
+		return in, fmt.Errorf("failed to read grants: %w", err)
 	}
 
 	for i := range assignments {
@@ -248,9 +261,8 @@ func (h *GrantHandler) Test(ctx context.Context, desired GrantState) (dsc.TestRe
 	}
 
 	result := dsc.TestResult[GrantState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	normalized := sortedGrantState(&desired)
@@ -294,11 +306,164 @@ func (h *GrantHandler) Delete(ctx context.Context, in GrantState) error {
 	return nil
 }
 
+// DeleteWhatIf predicts what Delete would do without revoking anything. The
+// message names the privileges that would be revoked, because Delete revokes
+// every privilege the principal holds directly, whatever the input lists.
+func (h *GrantHandler) DeleteWhatIf(ctx context.Context, in GrantState) ([]string, error) {
+	if err := h.validate(&in); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	key := grantKey(strings.ToLower(in.SecurableType), in.FullName, in.Principal)
+	if current.ShouldExist() {
+		key += " privileges=" + strings.Join(current.Privileges, ",")
+	}
+	return whatIfDelete(current.ShouldExist(), "Grant", key), nil
+}
+
+// ucSecurable names one Unity Catalog securable an export walks.
+type ucSecurable struct {
+	secType string
+	name    string
+}
+
+// ucSecurableLister lists the names of every securable of one kind.
+type ucSecurableLister struct {
+	list    func() ([]string, error)
+	secType string
+}
+
+// collectUCSecurables runs every lister in order and returns the securables
+// they name. A kind that cannot be listed is reported with a warning and left
+// out, so an export stays usable on a workspace where one API is unavailable.
+// When no kind can be listed at all, the first error is returned instead of
+// an empty export. kind is the exporting resource, used in the warning.
+func collectUCSecurables(kind string, listers []ucSecurableLister) ([]ucSecurable, error) {
+	type failure struct {
+		err     error
+		secType string
+	}
+	var (
+		securables []ucSecurable
+		failures   []failure
+	)
+	for _, lister := range listers {
+		names, err := lister.list()
+		if err != nil {
+			failures = append(failures, failure{err, lister.secType})
+			continue
+		}
+		for _, name := range names {
+			if name != "" {
+				securables = append(securables, ucSecurable{lister.secType, name})
+			}
+		}
+	}
+
+	if len(failures) > 0 && len(failures) == len(listers) {
+		first := failures[0]
+		return nil, fmt.Errorf("failed to list %s securables: %w", first.secType, first.err)
+	}
+	for _, f := range failures {
+		logWarnf(MsgExportSkipped, kind, "securable_type="+f.secType, f.err.Error())
+	}
+	return securables, nil
+}
+
+// namesOf maps listed SDK items to their names.
+func namesOf[T any](items []*T, name func(*T) *string) []string {
+	names := make([]string, 0, len(items))
+	for _, item := range items {
+		names = append(names, deref(name(item)))
+	}
+	return names
+}
+
+func listCatalogNames(ctx context.Context) ([]string, error) {
+	c, err := workspaceClient(ctx, catalogs.NewClient)
+	if err != nil {
+		return nil, err
+	}
+	list, err := collectAll(c.ListCatalogsIter(ctx, catalogs.ListCatalogsRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	return namesOf(list, func(i *catalogs.CatalogInfo) *string { return i.Name }), nil
+}
+
+func listExternalLocationNames(ctx context.Context) ([]string, error) {
+	c, err := workspaceClient(ctx, externallocations.NewClient)
+	if err != nil {
+		return nil, err
+	}
+	list, err := collectAll(c.ListExternalLocationsIter(ctx, externallocations.ListExternalLocationsRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	return namesOf(list, func(i *externallocations.ExternalLocationInfo) *string { return i.Name }), nil
+}
+
+func listStorageCredentialNames(ctx context.Context) ([]string, error) {
+	c, err := workspaceClient(ctx, uccredentials.NewClient)
+	if err != nil {
+		return nil, err
+	}
+	list, err := collectAll(c.ListStorageCredentialsIter(ctx, uccredentials.ListStorageCredentialsRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	return namesOf(list, func(i *uccredentials.StorageCredentialInfo) *string { return i.Name }), nil
+}
+
+func listCredentialNames(ctx context.Context) ([]string, error) {
+	c, err := workspaceClient(ctx, uccredentials.NewClient)
+	if err != nil {
+		return nil, err
+	}
+	list, err := collectAll(c.ListCredentialsIter(ctx, uccredentials.ListCredentialsRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	return namesOf(list, func(i *uccredentials.CredentialInfo) *string { return i.Name }), nil
+}
+
+func listConnectionNames(ctx context.Context) ([]string, error) {
+	c, err := workspaceClient(ctx, connections.NewClient)
+	if err != nil {
+		return nil, err
+	}
+	list, err := collectAll(c.ListConnectionsIter(ctx, connections.ListConnectionsRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	return namesOf(list, func(i *connections.ConnectionInfo) *string { return i.Name }), nil
+}
+
+// grantSecurableListers returns the listers for the securable kinds whose
+// grants Export walks.
+func grantSecurableListers(ctx context.Context) []ucSecurableLister {
+	return []ucSecurableLister{
+		{secType: "catalog", list: func() ([]string, error) { return listCatalogNames(ctx) }},
+		{secType: "external_location", list: func() ([]string, error) { return listExternalLocationNames(ctx) }},
+		{secType: "storage_credential", list: func() ([]string, error) { return listStorageCredentialNames(ctx) }},
+		{secType: "credential", list: func() ([]string, error) { return listCredentialNames(ctx) }},
+		{secType: "connection", list: func() ([]string, error) { return listConnectionNames(ctx) }},
+	}
+}
+
 // Export enumerates direct grants on metastore-level securables that can be
 // listed with a single call each: catalogs, external locations, storage
 // credentials, service credentials, and connections. Grants on schemas,
 // tables, volumes, and functions are not exported — walking every securable
 // in the metastore would be unbounded.
+//
+// A kind that cannot be listed, or a securable whose grants cannot be read,
+// is left out with a warning instead of failing the export; the export fails
+// only when no kind can be listed at all.
 func (h *GrantHandler) Export(ctx context.Context, _ GrantState) ([]GrantState, error) {
 	g, err := workspaceClient(ctx, grants.NewClient)
 	if err != nil {
@@ -306,52 +471,19 @@ func (h *GrantHandler) Export(ctx context.Context, _ GrantState) ([]GrantState, 
 	}
 
 	logDebugf(MsgListAll, "Grant")
-
-	type securable struct {
-		secType string
-		name    string
-	}
-	var securables []securable
-
-	if c, err := workspaceClient(ctx, catalogs.NewClient); err == nil {
-		if list, err := collectAll(c.ListCatalogsIter(ctx, catalogs.ListCatalogsRequest{})); err == nil {
-			for _, item := range list {
-				securables = append(securables, securable{"catalog", deref(item.Name)})
-			}
-		}
-	}
-	if c, err := workspaceClient(ctx, externallocations.NewClient); err == nil {
-		if list, err := collectAll(c.ListExternalLocationsIter(ctx, externallocations.ListExternalLocationsRequest{})); err == nil {
-			for _, item := range list {
-				securables = append(securables, securable{"external_location", deref(item.Name)})
-			}
-		}
-	}
-	if c, err := workspaceClient(ctx, uccredentials.NewClient); err == nil {
-		if list, err := collectAll(c.ListStorageCredentialsIter(ctx, uccredentials.ListStorageCredentialsRequest{})); err == nil {
-			for _, item := range list {
-				securables = append(securables, securable{"storage_credential", deref(item.Name)})
-			}
-		}
-		if list, err := collectAll(c.ListCredentialsIter(ctx, uccredentials.ListCredentialsRequest{})); err == nil {
-			for _, item := range list {
-				securables = append(securables, securable{"credential", deref(item.Name)})
-			}
-		}
-	}
-	if c, err := workspaceClient(ctx, connections.NewClient); err == nil {
-		if list, err := collectAll(c.ListConnectionsIter(ctx, connections.ListConnectionsRequest{})); err == nil {
-			for _, item := range list {
-				securables = append(securables, securable{"connection", deref(item.Name)})
-			}
-		}
+	securables, err := collectUCSecurables("Grant", grantSecurableListers(ctx))
+	if err != nil {
+		return nil, err
 	}
 
 	var all []GrantState
 	for _, s := range securables {
 		assignments, err := listGrantAssignments(ctx, g, s.secType, s.name, "")
 		if err != nil {
-			logInfof(MsgSkipping, "Grant", s.secType+"/"+s.name, err)
+			// A securable deleted since it was listed is skipped silently.
+			if !isNotFound(err) {
+				logWarnf(MsgExportSkipped, "Grant", "securable="+s.secType+"/"+s.name, err.Error())
+			}
 			continue
 		}
 		for i := range assignments {

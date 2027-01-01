@@ -72,6 +72,7 @@ Describe 'Databricks AccountGroup Resource' -Tag 'Databricks', 'AccountGroup' -S
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -281,6 +282,19 @@ Describe 'Databricks AccountGroup Resource' -Tag 'Databricks', 'AccountGroup' -S
             $result = dsc resource test -r LibreDsc.Databricks/AccountGroup --input $inputJson | ConvertFrom-Json
             $result.inDesiredState | Should -Be $false
         }
+
+        It 'should report inDesiredState=true for an account group that is absent and declared with _exist=false' {
+            $inputJson = @{
+                display_name = New-TestAccountGroupName
+                _exist       = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/AccountGroup --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState._exist | Should -Be $false
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'WhatIf Operation' -Tag 'WhatIf' -Skip:(!$script:accountAvailable) {
@@ -320,6 +334,17 @@ Describe 'Databricks AccountGroup Resource' -Tag 'Databricks', 'AccountGroup' -S
             $get.actualState._exist | Should -Be $true
             $get.actualState.external_id | Should -Not -Be 'whatif-external-id'
         }
+
+        It 'should predict the delete of the account group without deleting it' {
+            $inputJson = @{ id = $script:testGroupId } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/AccountGroup --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            [string]$result._metadata.whatIf | Should -Match ([regex]::Escape($script:testGroupName))
+
+            $get = dsc resource get -r LibreDsc.Databricks/AccountGroup --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' -Skip:(!$script:accountAvailable) {
@@ -332,6 +357,7 @@ Describe 'Databricks AccountGroup Resource' -Tag 'Databricks', 'AccountGroup' -S
             $g | Should -Not -BeNullOrEmpty
             $g.properties._exist | Should -Be $true
             $g.properties.id | Should -Be $script:testGroupId
+            $g.name | Should -Be $script:testGroupName
         }
     }
 

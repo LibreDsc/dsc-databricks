@@ -52,6 +52,7 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -146,6 +147,15 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
         }
     }
 
+    Context 'Test Operation' -Tag 'Test' {
+        It 'should report an absent policy declared with _exist=false as in the desired state' {
+            $inputJson = @{ name = (New-TestClusterPolicyName); _exist = $false } | ConvertTo-Json -Compress
+            $result = dsc resource test -r LibreDsc.Databricks/ClusterPolicy --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+        }
+    }
+
     Context 'WhatIf Operation' -Tag 'WhatIf' {
         It 'should predict a description change without applying it' {
             $current = dsc resource get -r LibreDsc.Databricks/ClusterPolicy --input (@{ policy_id = $script:testPolicyId } | ConvertTo-Json -Compress) | ConvertFrom-Json
@@ -167,6 +177,20 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
             $get = dsc resource get -r LibreDsc.Databricks/ClusterPolicy --input $inputJson | ConvertFrom-Json
             $get.actualState.description | Should -Be $script:whatIfCurrentDescription
         }
+
+        It 'should predict a delete without deleting the policy' {
+            $inputJson = @{ policy_id = $script:testPolicyId } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/ClusterPolicy --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            @($result._metadata.whatIf)[0] | Should -Match ([regex]::Escape($script:testPolicyId))
+        }
+
+        It 'should still find the policy after the delete what-if' {
+            $inputJson = @{ policy_id = $script:testPolicyId } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/ClusterPolicy --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
+        }
     }
 
     # These contexts reuse the policy created earlier ($script:testPolicyId):
@@ -187,6 +211,7 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -214,9 +239,14 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
             $result.properties.service_principal_name | Should -Not -BeNullOrEmpty
         }
 
-        It 'should only accept CAN_USE as permission level' {
+        It 'should list CAN_USE as the known permission level' {
             $result = dsc resource schema -r LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
-            @($result.properties.permission_level.enum) | Should -Be @('CAN_USE')
+            # The enumeration is open: the known levels are listed for tooling,
+            # but a level the service adds later still validates. The values
+            # sit under anyOf then; a closed enumeration has them directly.
+            $level = $result.properties.permission_level
+            $known = @($level.enum) + @($level.anyOf.enum) | Where-Object { $_ }
+            $known | Should -Be @('CAN_USE')
         }
     }
 
@@ -354,6 +384,24 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
         }
     }
 
+    Context 'ClusterPolicyPermission - Test Operation' -Tag 'Test', 'ClusterPolicyPermission' {
+        BeforeEach {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+        }
+
+        It 'should report an absent permission declared with _exist=false as in the desired state' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'nonexistent-group-dsc-test-000'
+                _exist     = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+        }
+    }
+
     Context 'ClusterPolicyPermission - WhatIf Operation' -Tag 'WhatIf', 'ClusterPolicyPermission' {
         BeforeEach {
             if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
@@ -403,6 +451,27 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
             $inputJson = @{ name = $script:whatIfPolicyName } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/ClusterPolicy --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict a delete without removing the permission' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'users'
+            } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            @($result._metadata.whatIf)[0] | Should -Match ([regex]::Escape($script:testPolicyId))
+        }
+
+        It 'should still find the permission after the delete what-if' {
+            $inputJson = @{
+                policy_id  = $script:testPolicyId
+                group_name = 'users'
+            } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/ClusterPolicyPermission --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
+            $get.actualState.permission_level | Should -Be 'CAN_USE'
         }
     }
 

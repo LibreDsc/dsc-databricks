@@ -28,6 +28,24 @@ const (
 	MsgWhatIfPut    = "%s: would set %s"
 )
 
+// What-if messages for delete: MsgWhatIfDelete is both logged and returned
+// to the engine as the prediction of a native delete what-if.
+const (
+	MsgWhatIfDelete       = "%s: would delete %s"
+	MsgWhatIfDeleteAbsent = "%s: %s does not exist; nothing to delete"
+)
+
+// Export messages.
+const (
+	MsgExportSkipped = "%s: skipped %s during export: %s"
+)
+
+// Action messages.
+const (
+	MsgAction       = "%s: %s"
+	MsgWhatIfAction = "%s: would %s"
+)
+
 // Client initialization messages.
 const (
 	MsgCreatingWorkspaceClient = "Creating Databricks workspace client"

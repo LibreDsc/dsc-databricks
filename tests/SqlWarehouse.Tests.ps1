@@ -65,6 +65,7 @@ Describe 'Databricks SQL Warehouse Resource' -Tag 'Databricks', 'SqlWarehouse' -
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -277,6 +278,7 @@ Describe 'Databricks SQL Warehouse Resource' -Tag 'Databricks', 'SqlWarehouse' -
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -418,6 +420,24 @@ Describe 'Databricks SQL Warehouse Resource' -Tag 'Databricks', 'SqlWarehouse' -
         }
     }
 
+    Context 'SqlWarehousePermission - Test Operation' -Tag 'Test', 'SqlWarehousePermission' {
+        BeforeEach {
+            if (-not $script:testWarehouseId) { Set-ItResult -Skipped -Because 'the warehouse fixture was not created' }
+        }
+
+        It 'should report an absent permission declared with _exist=false as in the desired state' {
+            $inputJson = @{
+                warehouse_id = $script:testWarehouseId
+                group_name   = 'nonexistent-group-dsc-test-000'
+                _exist       = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/SqlWarehousePermission --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+        }
+    }
+
     Context 'SqlWarehousePermission - WhatIf Operation' -Tag 'WhatIf', 'SqlWarehousePermission' {
         BeforeEach {
             if (-not $script:testWarehouseId) { Set-ItResult -Skipped -Because 'the warehouse fixture was not created' }
@@ -443,6 +463,27 @@ Describe 'Databricks SQL Warehouse Resource' -Tag 'Databricks', 'SqlWarehouse' -
             } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/SqlWarehousePermission --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict a delete without removing the permission' {
+            $inputJson = @{
+                warehouse_id = $script:testWarehouseId
+                group_name   = 'users'
+            } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/SqlWarehousePermission --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            @($result._metadata.whatIf)[0] | Should -Match ([regex]::Escape($script:testWarehouseId))
+        }
+
+        It 'should still find the permission after the delete what-if' {
+            $inputJson = @{
+                warehouse_id = $script:testWarehouseId
+                group_name   = 'users'
+            } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/SqlWarehousePermission --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
+            $get.actualState.permission_level | Should -Be 'CAN_MONITOR'
         }
     }
 
@@ -514,6 +555,15 @@ Describe 'Databricks SQL Warehouse Resource' -Tag 'Databricks', 'SqlWarehouse' -
         }
     }
 
+    Context 'Test Operation' -Tag 'Test' {
+        It 'should report an absent warehouse declared with _exist=false as in the desired state' {
+            $inputJson = @{ name = (New-TestSqlWarehouseName); _exist = $false } | ConvertTo-Json -Compress
+            $result = dsc resource test -r LibreDsc.Databricks/SqlWarehouse --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+        }
+    }
+
     Context 'WhatIf Operation' -Tag 'WhatIf' {
         BeforeEach {
             if (-not $script:testWarehouseId) { Set-ItResult -Skipped -Because 'the warehouse fixture was not created' }
@@ -535,6 +585,20 @@ Describe 'Databricks SQL Warehouse Resource' -Tag 'Databricks', 'SqlWarehouse' -
             $inputJson = @{ id = $script:testWarehouseId } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/SqlWarehouse --input $inputJson | ConvertFrom-Json
             $get.actualState.auto_stop_mins | Should -Be 30
+        }
+
+        It 'should predict a delete without deleting the warehouse' {
+            $inputJson = @{ id = $script:testWarehouseId } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/SqlWarehouse --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            @($result._metadata.whatIf)[0] | Should -Match ([regex]::Escape($script:testWarehouseId))
+        }
+
+        It 'should still find the warehouse after the delete what-if' {
+            $inputJson = @{ id = $script:testWarehouseId } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/SqlWarehouse --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

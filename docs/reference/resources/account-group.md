@@ -52,18 +52,31 @@ which also means this resource cannot remove the last member or role.
 
 `export` returns what the list operation of the account SCIM API returns
 for each group. When that leaves the members out, read one group with `get`
-to see them.
+to see them. Each exported instance is named after its `display_name`.
+
+To export a subset, pass the properties to match as input. The DSC engine
+filters the result: it compares strings case-insensitively, and `*` matches
+any run of characters. Filtering needs DSC 3.3 or later.
+
+```powershell
+dsc resource export -r LibreDsc.Databricks/AccountGroup --input '{"display_name": "data-*"}'
+```
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, because SCIM returns members and
 roles with server-populated `display` and `$ref` fields, and in no fixed
 order. The test compares `members` and `roles` on their `value` alone, as
 sets: the group is in the desired state when it has exactly the listed
 members, whatever their order. A property that the desired state leaves out
-is not compared.
+is not compared. A group declared with `_exist: false` is in the desired
+state when it does not exist.
+
+`delete` supports what-if natively. `dsc resource delete --what-if`, and
+`dsc config set --what-if` for an instance with `_exist: false`, report the
+account group that would be deleted and change nothing.
 
 ## Example
 

@@ -265,6 +265,60 @@ function New-TestAccountGroupName
     return "dsc-test-acctgroup-$(Get-Random -Minimum 10000 -Maximum 99999)"
 }
 
+function New-TestInstancePoolName
+{
+    <#
+    .SYNOPSIS
+        Generates a unique instance pool name for testing.
+    #>
+    return "dsc-test-pool-$(Get-Random -Minimum 10000 -Maximum 99999)"
+}
+
+function New-TestGlobalInitScriptName
+{
+    <#
+    .SYNOPSIS
+        Generates a unique global init script name for testing.
+    #>
+    return "dsc-test-init-script-$(Get-Random -Minimum 10000 -Maximum 99999)"
+}
+
+function New-TestAccountServicePrincipalName
+{
+    <#
+    .SYNOPSIS
+        Generates a unique display name for a test account service principal.
+    #>
+    return "dsc-test-acctsp-$(Get-Random -Minimum 10000 -Maximum 99999)"
+}
+
+function New-TestGitCredentialName
+{
+    <#
+    .SYNOPSIS
+        Generates a unique name for a test Git credential.
+    #>
+    return "dsc-test-git-credential-$(Get-Random -Minimum 10000 -Maximum 99999)"
+}
+
+function New-TestNotificationDestinationName
+{
+    <#
+    .SYNOPSIS
+        Generates a unique display name for a test notification destination.
+    #>
+    return "dsc-test-destination-$(Get-Random -Minimum 10000 -Maximum 99999)"
+}
+
+function New-TestIpAccessListLabel
+{
+    <#
+    .SYNOPSIS
+        Generates a unique label for a test IP access list.
+    #>
+    return "dsc-test-ip-list-$(Get-Random -Minimum 10000 -Maximum 99999)"
+}
+
 function Invoke-DatabricksAccountApi
 {
     <#

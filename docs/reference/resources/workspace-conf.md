@@ -44,14 +44,19 @@ Common keys:
 
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 
 A configuration key always exists on a workspace, so there is nothing to
-remove: `delete` is a no-op that succeeds without changing anything. To undo
-a change, `set` the key back to the value you want rather than declaring
+remove: `delete` is a no-op that succeeds without changing anything, and
+`dsc resource delete --what-if` accordingly predicts no change. To undo a
+change, `set` the key back to the value you want rather than declaring
 `_exist: false`.
+
+`export` reads the common keys listed above and names each instance after
+its key. With DSC 3.3 or later, input given to `export` filters the result,
+and `*` works as a wildcard: `--input '{"key":"enable*"}'`.
 
 ## Example
 

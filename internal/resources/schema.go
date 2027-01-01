@@ -16,14 +16,19 @@ type SchemaState struct {
 	Properties                   map[string]string `json:"properties,omitempty" description:"A map of key-value properties attached to the schema."`
 	Name                         string            `json:"name" description:"Name of the schema, relative to its parent catalog."`
 	CatalogName                  string            `json:"catalog_name" description:"Name of the parent catalog."`
-	FullName                     string            `json:"full_name,omitempty" description:"Full name of the schema in the form catalog_name.schema_name. (read-only)"`
+	FullName                     string            `json:"full_name,omitempty" description:"Full name of the schema in the form catalog_name.schema_name. (read-only)" dsc:"readOnly"`
 	Comment                      string            `json:"comment,omitempty" description:"User-provided free-form text description."`
 	Owner                        string            `json:"owner,omitempty" description:"Username of the current owner of the schema."`
 	StorageRoot                  string            `json:"storage_root,omitempty" description:"Storage root URL for managed tables within the schema. (create-only)"`
-	StorageLocation              string            `json:"storage_location,omitempty" description:"Storage location URL (full path) for managed tables within the schema. (read-only)"`
-	EnablePredictiveOptimization string            `json:"enable_predictive_optimization,omitempty" description:"Whether predictive optimization should be enabled. Valid values: DISABLE, ENABLE, INHERIT." enum:"DISABLE,ENABLE,INHERIT"`
-	SchemaID                     string            `json:"schema_id,omitempty" description:"Unique identifier of the schema. (read-only)"`
-	MetastoreID                  string            `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)"`
+	StorageLocation              string            `json:"storage_location,omitempty" description:"Storage location URL (full path) for managed tables within the schema. (read-only)" dsc:"readOnly"`
+	EnablePredictiveOptimization string            `json:"enable_predictive_optimization,omitempty" description:"Whether predictive optimization should be enabled. Valid values: DISABLE, ENABLE, INHERIT." enum:"DISABLE,ENABLE,INHERIT" dsc:"openEnum"`
+	SchemaID                     string            `json:"schema_id,omitempty" description:"Unique identifier of the schema. (read-only)" dsc:"readOnly"`
+	MetastoreID                  string            `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)" dsc:"readOnly"`
+}
+
+// ExportName names an exported schema by its two-level name, catalog.schema.
+func (s SchemaState) ExportName() string {
+	return joinNonEmpty(".", s.CatalogName, s.Name)
 }
 
 // schemaFullName returns the two-level identifier catalog.schema.
@@ -33,11 +38,13 @@ func schemaFullName(catalogName, name string) string {
 
 func schemaConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/Schema",
-		Version:     "0.1.0",
-		Description: "Manage Unity Catalog schemas in a Databricks workspace.",
-		Tags:        []string{"databricks", "schema", "unitycatalog"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/Schema",
+		Version:      resourceVersion(),
+		Description:  "Manage Unity Catalog schemas in a Databricks workspace.",
+		Tags:         []string{"databricks", "schema", "unitycatalog"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Unity Catalog schemas.",
 			AllowAdditionalProperties: true,
@@ -80,8 +87,13 @@ func (h *SchemaHandler) Get(ctx context.Context, in SchemaState) (SchemaState, e
 	logDebugf(MsgLookup, "Schema", "full_name="+fullName)
 	s, err := w.GetSchema(ctx, schemas.GetSchemaRequest{FullNameArg: new(fullName)})
 	if err != nil {
-		logInfof(MsgNotFound, "Schema", "full_name="+fullName)
-		return dsc.NotFound(SchemaState{Name: in.Name, CatalogName: in.CatalogName}, "Schema", "full_name="+fullName)
+		// A missing parent catalog is answered with a 404 as well, so a schema
+		// in a catalog that does not exist is simply absent.
+		if isNotFound(err) {
+			logInfof(MsgNotFound, "Schema", "full_name="+fullName)
+			return dsc.NotFound(SchemaState{Name: in.Name, CatalogName: in.CatalogName}, "Schema", "full_name="+fullName)
+		}
+		return in, fmt.Errorf("failed to get schema: %w", err)
 	}
 
 	return schemaInfoToState(s), nil
@@ -233,6 +245,24 @@ func (h *SchemaHandler) Delete(ctx context.Context, in SchemaState) error {
 	return err
 }
 
+// DeleteWhatIf predicts what Delete would do without touching the schema.
+func (h *SchemaHandler) DeleteWhatIf(ctx context.Context, in SchemaState) ([]string, error) {
+	if err := requireFields(field{"name", in.Name}, field{"catalog_name", in.CatalogName}); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	fullName := schemaFullName(in.CatalogName, in.Name)
+	return whatIfDelete(current.ShouldExist(), "Schema", "full_name="+fullName), nil
+}
+
+// Export enumerates the schemas of every catalog the caller can list. A
+// catalog whose schemas cannot be listed does not sink the export: one that
+// disappeared meanwhile is skipped silently, any other failure is reported
+// with a warning.
 func (h *SchemaHandler) Export(ctx context.Context, _ SchemaState) ([]SchemaState, error) {
 	c, err := workspaceClient(ctx, catalogs.NewClient)
 	if err != nil {
@@ -254,9 +284,9 @@ func (h *SchemaHandler) Export(ctx context.Context, _ SchemaState) ([]SchemaStat
 		catalogName := deref(cat.Name)
 		list, err := collectAll(w.ListSchemasIter(ctx, schemas.ListSchemasRequest{CatalogName: new(catalogName)}))
 		if err != nil {
-			// Skip catalogs the caller cannot enumerate rather than
-			// failing the whole export.
-			logInfof(MsgSkipping, "Schema", "catalog="+catalogName, err)
+			if !isNotFound(err) {
+				logWarnf(MsgExportSkipped, "Schema", "catalog="+catalogName, err.Error())
+			}
 			continue
 		}
 		for _, s := range list {

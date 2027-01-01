@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -20,6 +21,11 @@ type UserState struct {
 	Active       bool               `json:"active" dsc:"optional" description:"If this user is active."`
 }
 
+// ExportName names an exported user after its user name.
+func (u UserState) ExportName() string {
+	return cmp.Or(u.UserName, u.ID)
+}
+
 func (u *UserState) toCreateRequest() scim.CreateUserRequest {
 	return scim.CreateUserRequest{
 		Id:           optional(u.ID),
@@ -34,11 +40,14 @@ func (u *UserState) toCreateRequest() scim.CreateUserRequest {
 
 func userConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/User",
-		Version:     "0.1.0",
-		Description: "Manage Databricks workspace users",
-		Tags:        []string{"databricks", "user", "iam", "workspace"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/User",
+		Version:      resourceVersion(),
+		Description:  "Manage Databricks workspace users",
+		Tags:         []string{"databricks", "user", "iam", "workspace"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks workspace users.",
 			AllowAdditionalProperties: true,
@@ -47,14 +56,15 @@ func userConfig() dsc.ResourceConfig {
 	}
 }
 
-// userSchemaOverrides adds enum constraints to the generated schema.
+// userSchemaOverrides documents the known entitlement values in the generated
+// schema.
 func userSchemaOverrides(schema map[string]any) {
 	props, ok := schema["properties"].(map[string]any)
 	if !ok {
 		return
 	}
 
-	// Add enum to entitlements items value field.
+	// The list is open: a value Databricks adds later still validates.
 	entitlementEnum := []string{
 		"workspace-consume",
 		"workspace-access",
@@ -82,8 +92,11 @@ func (h *UserHandler) Get(ctx context.Context, in UserState) (UserState, error) 
 		logDebugf(MsgLookup, "User", "id="+in.ID)
 		user, err := w.GetUser(ctx, scim.GetUserRequest{Id: new(in.ID)})
 		if err != nil {
-			logInfof(MsgNotFound, "User", "id="+in.ID)
-			return dsc.NotFound(UserState{ID: in.ID, UserName: in.UserName}, "User", "id="+in.ID)
+			if isNotFound(err) {
+				logInfof(MsgNotFound, "User", "id="+in.ID)
+				return dsc.NotFound(UserState{ID: in.ID, UserName: in.UserName}, "User", "id="+in.ID)
+			}
+			return in, fmt.Errorf("failed to get user: %w", err)
 		}
 		return userToState(user), nil
 	}
@@ -92,7 +105,11 @@ func (h *UserHandler) Get(ctx context.Context, in UserState) (UserState, error) 
 	user, err := firstOf(w.ListUsersIter(ctx, scim.ListUsersRequest{
 		Filter: scimFilterEq("userName", in.UserName),
 	}))
-	if err != nil || user == nil {
+	if err != nil {
+		// A failed lookup says nothing about whether the user exists.
+		return in, fmt.Errorf("failed to list users: %w", err)
+	}
+	if user == nil {
 		logInfof(MsgNotFound, "User", "user_name="+in.UserName)
 		return dsc.NotFound(UserState{UserName: in.UserName}, "User", "user_name="+in.UserName)
 	}
@@ -209,9 +226,9 @@ func (h *UserHandler) Test(ctx context.Context, desired UserState) (dsc.TestResu
 	}
 
 	result := dsc.TestResult[UserState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	// CompareStates skips canonical properties; settle existence first.
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	result.DifferingProperties = dsc.CompareStates(desired, actual)
@@ -228,21 +245,46 @@ func (h *UserHandler) Delete(ctx context.Context, in UserState) error {
 		return err
 	}
 
-	if in.ID != "" {
-		logDebugf(MsgDelete, "User", "id="+in.ID)
-		return w.DeleteUser(ctx, scim.DeleteUserRequest{Id: new(in.ID)})
+	id, key := in.ID, "id="+in.ID
+	if id == "" {
+		key = "user_name=" + in.UserName
+		user, err := firstOf(w.ListUsersIter(ctx, scim.ListUsersRequest{
+			Filter: scimFilterEq("userName", in.UserName),
+		}))
+		if err != nil {
+			return fmt.Errorf("failed to list users: %w", err)
+		}
+		if user == nil {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "User", key)
+			return nil
+		}
+		id = deref(user.Id)
 	}
 
-	logDebugf(MsgDelete, "User", "user_name="+in.UserName)
-	user, err := firstOf(w.ListUsersIter(ctx, scim.ListUsersRequest{
-		Filter: scimFilterEq("userName", in.UserName),
-	}))
-	if err != nil || user == nil {
-		// Already absent — deleting a missing instance succeeds.
-		logInfof(MsgNotFound, "User", "user_name="+in.UserName)
-		return nil
+	logDebugf(MsgDelete, "User", key)
+	if err := w.DeleteUser(ctx, scim.DeleteUserRequest{Id: new(id)}); err != nil {
+		if isNotFound(err) {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "User", key)
+			return nil
+		}
+		return fmt.Errorf("failed to delete user: %w", err)
 	}
-	return w.DeleteUser(ctx, scim.DeleteUserRequest{Id: user.Id})
+	return nil
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the user.
+func (h *UserHandler) DeleteWhatIf(ctx context.Context, in UserState) ([]string, error) {
+	if err := requireAtLeastOne("id or user_name", in.ID, in.UserName); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "User", identityKey("user_name", current.UserName, current.ID)), nil
 }
 
 func (h *UserHandler) Export(ctx context.Context, _ UserState) ([]UserState, error) {

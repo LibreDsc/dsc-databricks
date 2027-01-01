@@ -28,10 +28,14 @@ for Go.
 cmd/
 └── main.go                     # NewManager + RegisterAll + Main
 internal/
-└── resources/                  # All resource handlers (package resources)
+├── build/                      # Version, stamped at release through -ldflags
+└── resources/                  # All handlers (package resources)
     ├── doc.go                  # Package documentation
     ├── register.go             # RegisterAll(m) — the registration point
     ├── clients.go              # workspaceClient(ctx, api.NewClient) / accountClient / isNotFound
+    ├── state_helpers.go        # existenceDiff / whatIfDelete / joinNonEmpty
+    ├── exitcodes.go            # databricksExitCodes() — exit codes 10-16
+    ├── version.go              # resourceVersion() — follows the release version
     ├── ptr.go, iter.go         # optional/deref pointer helpers, collectAll/firstOf iterator helpers
     ├── rawclient.go            # raw REST calls for endpoints without an SDK module (workspace-conf)
     ├── wait.go                 # pollUntil for waits the SDK has no generated waiter for
@@ -51,7 +55,9 @@ Catalog, Schema, Volume, StorageCredential, ServiceCredential,
 ExternalLocation, Connection, Grant, Cluster, ClusterPolicy,
 ClusterPolicyPermission, Repo, Secret, SecretScope, SecretAcl, SqlWarehouse,
 SqlWarehousePermission, WorkspaceConf, WorkspaceSetting, AccountSetting,
-WorkspaceAssignment.
+WorkspaceAssignment, InstancePool, GlobalInitScript, AccountServicePrincipal,
+GitCredential, WorkspaceBinding, NotificationDestination, IpAccessList,
+Permission.
 
 ## Architecture
 
@@ -63,7 +69,8 @@ rdk:
 ```go
 func main() {
     m := dsc.NewManager("dsc-databricks",
-        dsc.WithDescription("Microsoft DSC v3 resources for Databricks"))
+        dsc.WithDescription("Microsoft DSC v3 resources for Databricks"),
+        dsc.WithAuthor("LibreDsc"))
     resources.RegisterAll(m)
     m.Main()
 }
@@ -73,14 +80,19 @@ The rdk provides the full CLI surface:
 
 ```bash
 dsc-databricks get|set|test|delete|export --resource <type> [--input <json>]
+dsc-databricks set|delete --resource <type> --what-if [--input <json>]
 dsc-databricks schema   --resource <type>
-dsc-databricks manifest [--resource <type>] [--out-dir <dir>]
+dsc-databricks manifest [--resource <type>] [--out-dir <dir>] [--list-name <name>]
 ```
 
-Input arrives via `--input`/`-i` or piped stdin. Results are compact JSON
-lines on stdout; diagnostics go to stderr. Every resource implements
-`WhatIfSettable`, so `set --what-if` returns a native prediction (see the
-What-if section below).
+The generated manifests declare `input: stdin`: the engine writes the
+instance JSON to the command's stdin, never to its command line. Arguments
+are visible in the process list, which would leak secrets, and Windows caps a
+command line at about 32 KB, which a Base64 init script exceeds. `--input`/
+`-i` remains for manual calls. Results are compact JSON lines on stdout;
+diagnostics go to stderr. Every resource implements `WhatIfSettable` and
+`WhatIfDeletable`, so `set --what-if` and `delete --what-if` return native
+predictions (see the What-if section below).
 
 ### Capability model
 
@@ -107,30 +119,58 @@ type WhatIfSettable[T any] interface {
     Settable[T]
     SetWhatIf(ctx context.Context, desired T) (T, error)
 }
+type WhatIfDeletable[T any] interface {
+    Deletable[T]
+    DeleteWhatIf(ctx context.Context, instance T) ([]string, error)
+}
+
+// Optional, implemented on the state type (value receiver):
+type ExportNamer interface {
+    ExportName() string
+}
 ```
 
 Whatever a handler implements is what its manifest advertises — there is no
 separate capability configuration. Every resource in this repo implements
-Get, Set, Delete, and Export; only some implement Test (see below).
+Get, Set, SetWhatIf, Delete, DeleteWhatIf, and Export; only some implement
+Test (see below).
 
 **Method contracts:**
 
-- **Get** — When the instance is missing, return the identifying input with
-  `_exist: false` and a `nil` error via `dsc.NotFound(...)`. NEVER return an
-  error for not-found.
+- **Get** — When the Databricks API says the instance does not exist, return
+  the identifying input with `_exist: false` and a `nil` error via
+  `dsc.NotFound(...)`. Decide that with `isNotFound(err)` and nothing else.
+  Every other failure (no credentials, 401, 403, 429, 5xx, a network error)
+  says nothing about whether the instance exists and MUST be returned as an
+  error. Never report a failed lookup as not found: Delete, Test, and the
+  engine all trust `_exist: false`.
 - **Set** — Create or update toward the desired state, then **end with
   `return h.Get(ctx, desired)`** so the after-state is fresh from the API.
   The rdk captures the before-state itself (via Get) and computes
   `changedProperties` — do not compute diffs in Set. Do NOT check `_exist`
   in Set; the DSC engine routes `_exist: false` to Delete.
 - **Test** — Only for resources that need custom comparison semantics (see
-  below). Return `dsc.TestResult[T]{ActualState, DifferingProperties}`;
-  `inDesiredState` is derived by the rdk from an empty diff.
+  below). Settle `_exist` with `existenceDiff` first, then return
+  `dsc.TestResult[T]{ActualState, DifferingProperties}`; `inDesiredState` is
+  derived by the rdk from an empty diff. A resource with a custom Test sets
+  `TestReturn: dsc.TestReturnStateAndDiff`, because the engine recomputes the
+  differing properties itself for a test that returns only the state.
 - **Delete** — Deleting an instance that does not exist MUST return `nil`
-  (log it, don't error). Validate identifying fields first.
+  (log it, don't error). Validate identifying fields first. A lookup that
+  fails is an error, not an absent instance.
+- **DeleteWhatIf** — Validate like Delete, look the instance up, and return
+  `whatIfDelete(current.ShouldExist(), "<Kind>", "<key>")`: one message when
+  the delete would remove something, none when it would be a no-op. The
+  messages are the only thing the engine reports for a native delete what-if
+  (it does not compare states), so never return an empty result for an
+  instance that exists. No mutating SDK call.
 - **Export** — Enumerate all instances, calling `SetExist(true)` on each
-  returned state. The filter argument is the zero value when no input was
-  given and is generally ignored.
+  returned state. A failing top-level listing is an error. For a follow-up
+  call that enriches one listed item, skip the item silently when
+  `isNotFound` (it was deleted meanwhile) and otherwise
+  `logWarnf(MsgExportSkipped, ...)` and continue. The config declares who
+  applies an export filter (`ExportFilter`, see Resource Configuration), and
+  the state type names exported instances through `ExportName()`.
 - **SetWhatIf** — Return the exact state Set would produce WITHOUT calling
   any mutating SDK method. Validate like Set, Get the current state, then
   project (see the What-if section). Every resource in this repo implements
@@ -145,8 +185,11 @@ schema source:
 type SecretScopeState struct {
     dsc.ExistProperty
     Scope       string `json:"scope" description:"A unique name to identify the scope."`
-    BackendType string `json:"backend_type,omitempty" description:"The backend type (read-only)."`
+    BackendType string `json:"backend_type,omitempty" dsc:"readOnly" description:"The backend type the scope was created with (read-only)."`
 }
+
+// ExportName names an exported scope after the scope itself.
+func (s SecretScopeState) ExportName() string { return s.Scope }
 ```
 
 **Rules:**
@@ -157,18 +200,38 @@ type SecretScopeState struct {
 - JSON tags use snake_case matching the Databricks SDK field names.
 - Property descriptions live in `description:"..."` struct tags (preferred)
   or `SchemaOptions.Descriptions` for cases a tag can't express.
-- `enum:"a,b,c"` tags declare enums on string fields; nested enums (inside
-  array items) use `SchemaOptions.Overrides` with the `setNestedEnum`
-  helper.
 - **Required-field rule:** a field is schema-required when it has a named
-  json tag, is NOT `omitempty`, and is NOT a pointer. Override with
-  `dsc:"required"` / `dsc:"optional"`. Keep identifying fields (e.g.
-  `scope`, `user_name`) non-omitempty; everything else gets `,omitempty`.
+  json tag, is NOT `omitempty`, and is NOT a pointer. Keep identifying fields
+  (e.g. `scope`, `user_name`) non-omitempty; everything else gets
+  `,omitempty`.
+- The `dsc:"..."` tag takes a comma-separated list of options: `required` /
+  `optional` override the required-field rule; `readOnly`, `writeOnly`, and
+  `openEnum` annotate the schema (`dsc:"optional,readOnly"`).
 - Read-only/computed fields (e.g. cluster `state`, warehouse `num_clusters`,
-  setting `etag`) stay in the struct with `,omitempty` and a description
-  ending in `(read-only)`.
-- Write-only fields (e.g. secret `string_value`) get `,omitempty` and are
-  never populated by Get.
+  setting `etag`) stay in the struct with `,omitempty`, a description ending
+  in `(read-only)`, and `dsc:"readOnly"`. A property that is also a lookup
+  input (an ID you can get by) is not read-only.
+- **Secrets are `dsc.SecureString`**, never `string`: tokens, passwords,
+  client secrets, secret values, webhook URLs. The type accepts a plain
+  string or the engine's `{"secureString": "..."}` wrapper (what a
+  `secureString` parameter or `secret()` produces), marks the property
+  `writeOnly` in the schema, and is redacted by the engine in results. Read
+  it with `.Value()`, never log it, keep `,omitempty`, never populate it in
+  Get, and keep it out of what-if projections.
+- Do NOT put `dsc:"writeOnly"` on a write-only property that is not a secret
+  (for example `skip_validation`). The engine treats write-only input as
+  sensitive and then hides every message the resource writes for that call.
+- **Enums are open.** `enum:"a,b,c"` always comes with `dsc:"openEnum"`, and
+  nested enums (inside array items) use `SchemaOptions.Overrides` with the
+  `setNestedEnum` helper, which emits the open form. The engine validates
+  every get, set, test, and export OUTPUT against the schema, so a closed
+  enum makes a whole export fail the day the service returns a new value.
+  Keep the valid values in the description.
+- Implement `ExportName() string` on the state type with a value receiver.
+  It names the exported instance (the canonical `_name` property) instead of
+  the engine's `<Type>-<index>`: a readable, stable name built from the
+  identifying properties, names before opaque IDs (`joinNonEmpty` helps).
+  The rdk makes repeated names unique.
 
 ### The `_exist` conventions (critical)
 
@@ -179,13 +242,20 @@ type SecretScopeState struct {
   consumers and the Pester suites.
 - Missing instances return
   `dsc.NotFound(instance, "<ResourceName>", "key=value")` — it sets
-  `_exist: false` and returns `nil` error.
+  `_exist: false` and returns `nil` error. Only for an instance the API says
+  is missing (`isNotFound`); a failed lookup is an error.
 - Use `state.ShouldExist()` (true when `_exist` is absent or true) to branch
   create-vs-update in Set.
 - `dsc.CompareStates` / `dsc.CompareAllStates` **skip canonical
   (`_`-prefixed) properties** — `changedProperties` and rdk-computed diffs
-  never contain `_exist`. Custom Test implementations that need to report
-  existence drift must add `"_exist"` to `DifferingProperties` explicitly.
+  never contain `_exist`. A custom Test settles existence with
+  `existenceDiff(desired.ShouldExist(), actual.ShouldExist())`, which
+  handles all four combinations, including an instance declared
+  `_exist: false` that is already absent (in the desired state).
+- The rdk handles two more canonical properties by itself: it echoes an
+  input `_metadata` back in get, test, and set output (the engine injects a
+  configuration instance's `metadata:` block and reports drift when it does
+  not come back), and it writes `_name` on export from `ExportName()`.
 
 ## Resource Configuration
 
@@ -195,10 +265,15 @@ Each resource file defines a config function and the handler:
 func secretScopeConfig() dsc.ResourceConfig {
     return dsc.ResourceConfig{
         Type:        "LibreDsc.Databricks/SecretScope",
-        Version:     "0.1.0",
+        Version:     resourceVersion(),
         Description: "Manage Databricks secret scopes",
         Tags:        []string{"databricks", "secret", "scope", "workspace"},
         SetReturn:   dsc.SetReturnStateAndDiff,
+        TestReturn:  dsc.TestReturnStateAndDiff, // only with a custom Test
+        ExitCodes:   databricksExitCodes(),
+        // Export lists every scope and ignores its filter argument, so the
+        // engine filters the results.
+        ExportFilter: dsc.ExportFilterEngine,
         SchemaOptions: dsc.SchemaOptions{
             SchemaDescription:         "Schema for managing Databricks secret scopes.",
             AllowAdditionalProperties: true,
@@ -209,15 +284,34 @@ func secretScopeConfig() dsc.ResourceConfig {
 
 **Repo conventions:**
 
-- `Version: "0.1.0"` for every resource.
+- `Version: resourceVersion()` for every resource, extension, and action.
+  It is the release version stamped into `internal/build.Version` through
+  `-ldflags` (`0.0.0-dev` for an unstamped build). The engine selects
+  resources by version (`requireVersion`, `--required-version`), so it
+  follows the release instead of staying fixed.
 - `SetReturn: dsc.SetReturnStateAndDiff` for every resource (manifest
   `set.return: "stateAndDiff"`).
-- `TestReturn` left at its default (`state`).
+- `TestReturn: dsc.TestReturnStateAndDiff` for every resource with a custom
+  Test. With the default (`state`) the engine ignores the resource's
+  differing list and recomputes it, which contradicts the resource's own
+  `inDesiredState`.
+- `ExitCodes: databricksExitCodes()` for every resource: codes 10-16 for
+  Databricks API failures (see Validation and Errors).
+- `ExportFilter` is always declared. `dsc.ExportFilterEngine` when Export
+  ignores its filter argument (the usual case): the engine exports
+  everything and applies the filter itself (AND across properties, strings
+  case-insensitive with `*` wildcards). `dsc.ExportFilterNative` when Export
+  really uses the filter (Permission, GitCredential); add `ExportSchema`
+  only when that filter cannot satisfy the instance schema's required list.
 - `SchemaOptions.AllowAdditionalProperties: true` for every resource — the
   rdk default emits `additionalProperties: false`, which we do not want.
 - Never set `ResourceConfig.Schema` (the full-replacement escape hatch);
   always use the generated schema.
-- Never set `SynthesizeTest`, `HandlesExist`, or `ImplementsPretest`.
+- Never set `SynthesizeTest` or `HandlesExist`. Never set
+  `ImplementsPretest`, with one deliberate exception: **Secret**. Its value
+  is write-only and the engine cannot compare a write-only value, so with
+  the engine's pre-test an existing secret would never be written again.
+  Declaring the pre-test as ours keeps "every set writes the secret".
 
 ### Registration
 
@@ -231,19 +325,30 @@ func RegisterAll(m *dsc.Manager) {
 }
 ```
 
-**Checklist for a new resource:** state struct (embed `ExistProperty`, tags)
-→ handler struct with capability methods (incl. `SetWhatIf` + projection
-helpers) → `xConfig()` function → one `MustRegister` line in `register.go`
-→ Pester suite in `tests/` (incl. a WhatIf context) → unit tests for pure
-helpers and projections → update `NEXT_CHANGELOG.md`.
+**Checklist for a new resource:** state struct (embed `ExistProperty`, tags,
+`dsc.SecureString` for secrets, `ExportName()`) → handler struct with
+capability methods (incl. `SetWhatIf` + projection helpers and
+`DeleteWhatIf`) → `xConfig()` function (version, exit codes, export filter)
+→ one `MustRegister` line in `register.go` → Pester suite in `tests/` (incl.
+a WhatIf context) → unit tests for pure helpers and projections → reference
+page in `docs/` → update `NEXT_CHANGELOG.md`.
 
 ## When to Implement `Testable`
 
 **Default: do NOT implement Test.** With no `Testable` implementation the
-manifest omits `test` and the DSC engine synthesizes it from Get (this is
-desired for: Cluster, ClusterPolicy, ClusterPolicyPermission, Repo,
-SqlWarehouse, SqlWarehousePermission, Secret, WorkspaceConf,
-WorkspaceSetting, AccountSetting).
+manifest omits `test` and the DSC engine synthesizes it from Get. That is
+what every resource not listed below relies on.
+
+The engine's synthetic test already does more than a literal comparison:
+
+- it only compares the properties present in the desired state;
+- arrays match regardless of order (same length, each desired item found),
+  and an object in an array matches when its desired properties match;
+- nested objects are compared as subsets;
+- properties the schema marks `writeOnly`, and secure values, are skipped;
+- `_exist` defaults to `true` on both sides.
+
+Strings are compared exactly and case-sensitively.
 
 Implement `Testable` only when one of these applies:
 
@@ -265,11 +370,18 @@ Implement `Testable` only when one of these applies:
 
 Resources with a custom Test: User, AccountUser, Group, AccountGroup
 (members and roles compared as sets of their values), WorkspaceAssignment
-(order-insensitive permission set), ServicePrincipal, Catalog,
-StorageCredential,ServiceCredential (both: server-computed nested
-`credential_id` and write-only `client_secret`/`skip_validation` need
-normalization before comparison), Grant (order-insensitive privilege set
-comparison), SecretScope, SecretAcl.
+(order-insensitive permission set), ServicePrincipal,
+AccountServicePrincipal, Catalog, StorageCredential, ServiceCredential
+(both: server-computed nested `credential_id` and the write-only
+`client_secret`/`skip_validation` need normalization before comparison),
+Grant (order-insensitive privilege set comparison), SecretScope, SecretAcl,
+GitCredential (case-insensitive `git_provider`, write-only token),
+NotificationDestination (write-only secrets), IpAccessList (`ip_addresses`
+as a set).
+
+A custom Test cannot detect a changed write-only secret, so those resources
+do not send a secret again once the instance exists unless another property
+differs. Secret is the exception (see Resource Configuration).
 
 **Canonical Test pattern:**
 
@@ -279,16 +391,22 @@ func (h *SecretScopeHandler) Test(ctx context.Context, desired SecretScopeState)
     if err != nil {
         return dsc.TestResult[SecretScopeState]{}, err
     }
+
     result := dsc.TestResult[SecretScopeState]{ActualState: actual}
-    if !actual.ShouldExist() {
-        // CompareStates skips _ props; report existence drift explicitly.
-        result.DifferingProperties = []string{"_exist"}
+    // CompareStates skips canonical properties; settle existence first.
+    if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+        result.DifferingProperties = diff
         return result, nil
     }
     result.DifferingProperties = dsc.CompareStates(desired, actual)
     return result, nil
 }
 ```
+
+`existenceDiff` returns `decided == true` with the complete differing list
+when existence alone settles the test: desired absent and actually absent is
+in the desired state; a mismatch either way differs on `_exist`. Only when
+the instance exists and should exist does the comparison continue.
 
 `dsc.CompareStates(desired, actual)` compares only keys present in the
 marshaled desired state (subset semantics — `,omitempty` fields the user
@@ -308,19 +426,39 @@ func (h *SecretScopeHandler) Get(ctx context.Context, in SecretScopeState) (Secr
         return in, err
     }
     logDebugf(MsgLookup, "SecretScope", "scope="+in.Scope)
-    if resp, err := w.ListScopes(ctx, secrets.ListScopesRequest{}); err == nil {
-        for i := range resp.Scopes {
-            if deref(resp.Scopes[i].Name) == in.Scope {
-                state := SecretScopeState{Scope: in.Scope, BackendType: string(resp.Scopes[i].BackendType)}
-                state.SetExist(true)
-                return state, nil
-            }
+    // The lookup lists every scope, so a failure here never means "this scope
+    // does not exist": it is always an error.
+    resp, err := w.ListScopes(ctx, secrets.ListScopesRequest{})
+    if err != nil {
+        return in, fmt.Errorf("failed to list secret scopes: %w", err)
+    }
+    for i := range resp.Scopes {
+        if deref(resp.Scopes[i].Name) == in.Scope {
+            return secretScopeToState(&resp.Scopes[i]), nil // calls SetExist(true)
         }
     }
     logInfof(MsgNotFound, "SecretScope", "scope="+in.Scope)
     return dsc.NotFound(SecretScopeState{Scope: in.Scope}, "SecretScope", "scope="+in.Scope)
 }
 ```
+
+A lookup that gets one object directly classifies the error:
+
+```go
+c, err := w.GetCatalog(ctx, catalogs.GetCatalogRequest{NameArg: new(in.Name)})
+if err != nil {
+    if isNotFound(err) {
+        logInfof(MsgNotFound, "Catalog", "name="+in.Name)
+        return dsc.NotFound(CatalogState{Name: in.Name}, "Catalog", "name="+in.Name)
+    }
+    return in, err
+}
+```
+
+`isNotFound` accepts a 404 and the few 400 answers whose message says the
+object does not exist (clusters/get answers that way). Anything else is an
+error, and the shared exit codes tell the user why (no credentials,
+permission denied, rate limited, ...).
 
 ### Set
 
@@ -360,7 +498,7 @@ func (h *SecretScopeHandler) Delete(ctx context.Context, in SecretScopeState) er
     }
     current, err := h.Get(ctx, in)
     if err != nil {
-        return err
+        return err // a failed lookup is not an absent instance
     }
     if !current.ShouldExist() {
         return nil // deleting an absent instance succeeds
@@ -378,6 +516,27 @@ func (h *SecretScopeHandler) Delete(ctx context.Context, in SecretScopeState) er
 If a lookup is needed first and it misses, log and `return nil` — never
 error on delete-absent.
 
+### DeleteWhatIf
+
+```go
+func (h *SecretScopeHandler) DeleteWhatIf(ctx context.Context, in SecretScopeState) ([]string, error) {
+    if err := requireFields(field{"scope", in.Scope}); err != nil {
+        return nil, err
+    }
+    current, err := h.Get(ctx, in)
+    if err != nil {
+        return nil, err
+    }
+    return whatIfDelete(current.ShouldExist(), "SecretScope", "scope="+in.Scope), nil
+}
+```
+
+`whatIfDelete` logs and returns `"SecretScope: would delete scope=demo"` for
+an existing instance and nothing for an absent one. When Delete does more
+than the input says (Grant revokes every privilege of the principal), say so
+in the key. For settings-style resources whose Delete is a no-op, return no
+messages.
+
 ### Export
 
 ```go
@@ -393,29 +552,39 @@ func (h *SecretScopeHandler) Export(ctx context.Context, _ SecretScopeState) ([]
     }
     var all []SecretScopeState
     for i := range resp.Scopes {
-        state := SecretScopeState{Scope: deref(resp.Scopes[i].Name), BackendType: string(resp.Scopes[i].BackendType)}
-        state.SetExist(true)
-        all = append(all, state)
+        all = append(all, secretScopeToState(&resp.Scopes[i])) // calls SetExist(true)
     }
     return all, nil
 }
 ```
 
-## What-if (SetWhatIf)
+With `ExportFilter: dsc.ExportFilterEngine` the engine never passes input to
+Export, so the filter argument is the zero value. An export that walks
+several kinds of objects through several APIs (Grant, WorkspaceBinding)
+warns and skips a kind it cannot list, and fails only when every kind fails.
 
-Every resource implements `WhatIfSettable`. As of dsc-go-rdk v0.2.0 the rdk
-advertises what-if by appending a `whatIfArg` (`{"whatIfArg": "--what-if"}`)
-to the `set` method's args instead of emitting a separate `whatIf` method —
+## What-if (SetWhatIf and DeleteWhatIf)
+
+Every resource implements `WhatIfSettable` and `WhatIfDeletable`. The rdk
+advertises both by appending a `whatIfArg` (`{"whatIfArg": "--what-if"}`) to
+the `set` and `delete` args instead of emitting a separate `whatIf` method —
 this replaces the deprecated dedicated `whatIf` operation
 ([PowerShell/DSC#1361](https://github.com/PowerShell/DSC/issues/1361)) and
-requires DSC v3.2 or later. The engine runs `set --what-if`, reads the
-simulated after-state from `set`'s declared return (`stateAndDiff`), and
-computes `changedProperties` via a before-Get + `CompareAllStates`. The
-`dsc resource list` capability is reported as `setWhatIf`. Note the DSC
-engine only reaches it through `dsc config set -w` with a config document —
-there is no `dsc resource set --what-if` on the engine CLI.
+requires DSC v3.2 or later. `dsc resource list` reports the capabilities as
+`setWhatIf` and `deleteWhatIf`.
 
-Canonical pattern:
+The engine reaches them through `dsc config set -w`, `dsc resource set
+--what-if`, and `dsc resource delete --what-if`:
+
+- **Set:** the engine runs `set --what-if`, reads the simulated after-state
+  from `set`'s declared return (`stateAndDiff`), and computes
+  `changedProperties` via a before-Get + `CompareAllStates`.
+- **Delete** (an instance with `_exist: false`): the engine runs
+  `delete --what-if` and reports the messages the resource returns under
+  `_metadata.whatIf`. It does not compare states, so a resource that returns
+  no message for an existing instance would look like "no change".
+
+Canonical SetWhatIf pattern:
 
 ```go
 // SetWhatIf predicts the state Set would produce without creating the scope.
@@ -452,6 +621,8 @@ func (h *SecretScopeHandler) SetWhatIf(ctx context.Context, desired SecretScopeS
   turns zero values into nil pointers the SDK omits; always-sent fields
   built with `new(v)` (e.g. `active`, `auto_stop_mins`, `read_only`,
   `num_workers` outside autoscale) always come from desired.
+- A projected state never carries a secret (`dsc.SecureString` fields stay
+  empty), exactly like the state Set returns from Get.
 - Extract the merge into pure `projectXCreate` / `projectXUpdate` helpers
   next to the request builders and unit-test them
   (`whatif_projection_test.go`); trivial resources build the literal inline.
@@ -459,6 +630,24 @@ func (h *SecretScopeHandler) SetWhatIf(ctx context.Context, desired SecretScopeS
   of the mutating message.
 - Keep projections in sync with Set: whenever Set's request building
   changes, update the matching `projectX*` helper.
+
+## Engine compatibility and the rdk
+
+- The default manifests load on **DSC 3.2 and later**. Export filtering
+  (`supportsFiltering`) takes effect on 3.3 and later and is ignored by 3.2.
+- `build.ps1 -ManifestList` writes one `dsc-databricks.dsc.manifests.json`
+  instead of one file per manifest.
+- Things the engine does that shape the code here: it validates input AND
+  every output against the instance schema; it starts the binary three times
+  (test, get, set)
+  for each instance of a `dsc config set`; it skips Set when the test
+  says the instance is in the desired state; it hides the resource's own
+  messages when the input carries a write-only value, leaving the exit code
+  description as the only detail.
+- Working on the rdk and this repo together: `go.work` (git-ignored) at the
+  repository root with `use ( . ../dsc-go-rdk )` builds against the local
+  checkout. CI builds against the version in `go.mod`, so an rdk change must
+  be released and `go.mod` bumped before code that needs it can merge.
 
 ## Localization
 
@@ -505,6 +694,17 @@ exit code 6 automatically.
 | 4 | `dsc.ExitInvalidInput` | Invalid input |
 | 5 | `dsc.ExitSchemaValidation` | Schema validation error |
 | 6 | `dsc.ExitNotFound` | Resource not found |
+| 10 | `exitAuthentication` | Authentication failed or no credentials configured |
+| 11 | `exitPermissionDenied` | API denied permission (403) |
+| 12 | `exitConflict` | Object exists or conflicting state (409) |
+| 13 | `exitBadRequest` | API rejected the request (other 4xx) |
+| 14 | `exitRateLimited` | API rate limit reached (429) |
+| 15 | `exitServerError` | API unavailable or server error (5xx) |
+| 16 | `exitAPINotFound` | API did not find an object the request depends on (404) |
+
+Codes 10-16 come from `databricksExitCodes()` in `exitcodes.go`; handlers
+just return the SDK error. The engine prints the description, and it is the
+only detail it shows when the input carries a secret.
 
 ## Logging
 
@@ -642,6 +842,11 @@ Describe 'Resource' -Skip:(!$script:databricksAvailable) {
 }
 ```
 
+The WhatIf context also calls `dsc resource delete --what-if` on the
+suite's fixture, asserts `_metadata.whatIf` holds one message, and proves the
+fixture still exists. The Test context includes an absent instance declared
+with `_exist = $false`, which must report `inDesiredState` true.
+
 `Initialize-DatabricksTests.ps1` also provides unique-name generators
 (`New-TestScopeName`, `New-TestUserName`, `New-TestClusterName`, ...) — add
 one there when a new resource needs one.
@@ -720,6 +925,18 @@ in try/catch so cleanup failures never mask results; dependent resources
 unique-name generators to avoid collisions.
 
 ## Common Pitfalls
+
+- **Reporting a failed lookup as not found** — only `isNotFound(err)` means
+  `_exist: false`; every other error is returned. Delete trusts Get.
+- **Ignoring desired `_exist` in a custom Test** — use `existenceDiff`.
+- **A custom Test without `TestReturn: dsc.TestReturnStateAndDiff`** — the
+  engine then recomputes the differing properties itself.
+- **A secret typed `string`** — use `dsc.SecureString`; and never put
+  `dsc:"writeOnly"` on a non-secret.
+- **A closed enum** — the engine validates output too; add `dsc:"openEnum"`.
+- **`DeleteWhatIf` returning no message for an existing instance** — the
+  engine then reports "no change".
+- **A hard-coded version** — use `resourceVersion()`.
 
 - **Forgetting `SetExist(true)`** on found/exported states — `_exist`
   silently disappears from output (pointer + omitempty).

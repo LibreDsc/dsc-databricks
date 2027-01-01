@@ -4,18 +4,24 @@
     manifest files.
 
 .DESCRIPTION
-    Compiles the Go project into the output/ directory and generates one
-    <type>.dsc.resource.json manifest file per resource, which contains metadata about the resources implemented in this module.
-    The manifest files are used by Microsoft DSC to discover and load the resources at runtime.
+    Compiles the Go project into the output/ directory and generates the manifest files Microsoft DSC
+    uses to discover the resources: one <type>.dsc.resource.json per resource.
 
 .PARAMETER OutputPath
     Directory for the build artifacts. Defaults to 'output' in the repository root.
+
+.PARAMETER ManifestList
+    Writes every manifest into the single file dsc-databricks.dsc.manifests.json instead of one
+    file per manifest.
 
 .EXAMPLE
     .\build.ps1
 
 .EXAMPLE
     .\build.ps1 -OutputPath C:\dsc-resources\databricks
+
+.EXAMPLE
+    .\build.ps1 -ManifestList
 #>
 [CmdletBinding()]
 param (
@@ -26,6 +32,10 @@ param (
     [Parameter()]
     [System.String]
     $ExeName = 'dsc-databricks',
+
+    [Parameter()]
+    [switch]
+    $ManifestList,
 
     [Parameter()]
     [switch]
@@ -57,14 +67,24 @@ if ($LASTEXITCODE -ne 0)
 
 if (Test-Path $exePath)
 {
-    Get-ChildItem -Path $outputPath -Filter '*.dsc.resource.json' -ErrorAction Ignore | Remove-Item
-    # Remove the pre-migration aggregate manifest if it is still around.
-    Remove-Item -Path (Join-Path $outputPath 'LibreDsc.Databricks.dsc.manifests.json') -ErrorAction Ignore
-    & $exePath manifest --out-dir $outputPath
+    # Remove every manifest of a previous build, whatever layout it used.
+    foreach ($pattern in '*.dsc.resource.json', '*.dsc.extension.json', '*.dsc.action.json',
+        '*.dsc.manifests.json')
+    {
+        Get-ChildItem -Path $outputPath -Filter $pattern -ErrorAction Ignore | Remove-Item
+    }
+
+    $manifestArgs = @('manifest', '--out-dir', $outputPath)
+    if ($ManifestList)
+    {
+        $manifestArgs += @('--list-name', 'dsc-databricks')
+    }
+    & $exePath @manifestArgs
     if ($LASTEXITCODE -ne 0)
     {
         throw "Manifest generation failed with exit code $LASTEXITCODE"
     }
+
 }
 
 if ($RunTests) 

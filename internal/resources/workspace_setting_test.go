@@ -1,9 +1,15 @@
 package resources
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"strings"
 	"testing"
 
+	dsc "github.com/LibreDsc/dsc-go-rdk"
 	"github.com/databricks/sdk-go/settings/v2"
 )
 
@@ -262,6 +268,114 @@ func TestBuildSettingPatch(t *testing.T) {
 		}
 		if _, err := buildSettingPatch("n", settingDef{apiName: "n", kind: settingInteger}, "x"); err == nil {
 			t.Error("expected error for non-integer value")
+		}
+	})
+}
+
+func TestWorkspaceSettingExportName(t *testing.T) {
+	if got := (WorkspaceSettingState{SettingName: "default_namespace", Value: "main"}).ExportName(); got != "default_namespace" {
+		t.Errorf("ExportName() = %q, want the setting name", got)
+	}
+	if got := (WorkspaceSettingState{}).ExportName(); got != "" {
+		t.Errorf("ExportName() = %q, want empty for a state without a name", got)
+	}
+}
+
+// TestWorkspaceSettingDeleteIsNoOp: a setting cannot be removed, so Delete
+// and its what-if succeed without creating a client, and the what-if predicts
+// no change.
+func TestWorkspaceSettingDeleteIsNoOp(t *testing.T) {
+	h := &WorkspaceSettingHandler{}
+	ctx := context.Background()
+
+	for _, name := range append([]string{""}, allSettingNames()...) {
+		state := WorkspaceSettingState{SettingName: name}
+		state.SetExist(false)
+		if err := h.Delete(ctx, state); err != nil {
+			t.Errorf("Delete(%q) = %v, want nil", name, err)
+		}
+		messages, err := h.DeleteWhatIf(ctx, state)
+		if err != nil {
+			t.Errorf("DeleteWhatIf(%q) error = %v, want nil", name, err)
+		}
+		if len(messages) != 0 {
+			t.Errorf("DeleteWhatIf(%q) = %v, want no messages for a no-op", name, messages)
+		}
+	}
+}
+
+// captureTraces redirects the resource logger into a buffer at WARN level
+// for the duration of a test.
+func captureTraces(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	dsc.Logger.SetOutput(&buf)
+	dsc.Logger.SetLevel(dsc.TraceWarn)
+	t.Cleanup(func() {
+		dsc.Logger.SetOutput(os.Stderr)
+		dsc.Logger.SetLevel(dsc.ParseTraceLevel(os.Getenv("DSC_TRACE_LEVEL")))
+	})
+	return &buf
+}
+
+// TestSettleSettingExport: settings are read one by one, so "nothing could be
+// read" is the export failing as a whole, while single unreadable settings
+// are reported as warnings and left out.
+func TestSettleSettingExport(t *testing.T) {
+	denied := errors.New("permission denied")
+	unavailable := errors.New("setting is not available")
+
+	t.Run("no failures", func(t *testing.T) {
+		traces := captureTraces(t)
+		if err := settleSettingExport("WorkspaceSetting", 3, nil); err != nil {
+			t.Errorf("err = %v, want nil", err)
+		}
+		if traces.Len() != 0 {
+			t.Errorf("unexpected traces: %s", traces)
+		}
+	})
+
+	t.Run("nothing readable is an error carrying the first cause", func(t *testing.T) {
+		traces := captureTraces(t)
+		err := settleSettingExport("WorkspaceSetting", 0, []settingExportFailure{
+			{name: "default_namespace", err: denied},
+			{name: "disable_legacy_dbfs", err: unavailable},
+		})
+		if !errors.Is(err, denied) {
+			t.Fatalf("err = %v, want it to wrap the first failure", err)
+		}
+		if !strings.Contains(err.Error(), "default_namespace") {
+			t.Errorf("err = %q, want it to name the setting", err)
+		}
+		if traces.Len() != 0 {
+			t.Errorf("a failed export must not also warn per setting: %s", traces)
+		}
+	})
+
+	t.Run("partly readable warns and continues", func(t *testing.T) {
+		traces := captureTraces(t)
+		err := settleSettingExport("AccountSetting", 2, []settingExportFailure{
+			{name: "restrict_workspace_admins", err: denied},
+			{name: "disable_legacy_features", err: unavailable},
+		})
+		if err != nil {
+			t.Fatalf("err = %v, want nil", err)
+		}
+		lines := strings.Split(strings.TrimSpace(traces.String()), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("got %d trace lines, want one warning per unreadable setting: %s", len(lines), traces)
+		}
+		for i, want := range []string{
+			"AccountSetting: skipped setting_name=restrict_workspace_admins during export: permission denied",
+			"AccountSetting: skipped setting_name=disable_legacy_features during export: setting is not available",
+		} {
+			var trace map[string]string
+			if err := json.Unmarshal([]byte(lines[i]), &trace); err != nil {
+				t.Fatalf("trace line %q is not JSON: %v", lines[i], err)
+			}
+			if trace["warn"] != want {
+				t.Errorf("warning = %q, want %q", trace["warn"], want)
+			}
 		}
 	})
 }
