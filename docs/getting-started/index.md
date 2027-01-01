@@ -20,6 +20,9 @@ So install both. `dsc-databricks` implements resources, not the engine that
 drives them — see [What the fork keeps and drops][05] for where that line
 sits.
 
+To install both on a build agent, see
+[How to install dsc-databricks in a CI/CD pipeline][07].
+
 ## Step 1: Install the Microsoft DSC engine
 
 Install the engine, version 3.2 or later, with the `PSDSC` module:
@@ -200,3 +203,4 @@ supported methods are covered in
 [04]: ../explanation/about-the-databricks-cli-fork.md
 [05]: ../explanation/what-the-fork-keeps-and-drops.md
 [06]: https://brew.sh
+[07]: ../how-to/install-in-a-pipeline.md

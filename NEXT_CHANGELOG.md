@@ -10,6 +10,7 @@
 - The home page of the documentation site is redesigned, with an animation of settings that drift in and settle into their declared state.
 - The documentation now highlights drift and desired state, groups resources in tinted cards, and offers copyable examples and color-coded operation badges.
 - The documentation uses a database with a checkmark as its logo and browser tab icon.
+- A new how-to guide shows how to install `dsc-databricks` in GitHub Actions and Azure DevOps pipelines.
 - Six diagrams explain manifest discovery, repeated sets, secret dependencies, what-if results, managed storage and `_exist`.
 
 ### Bug Fixes
