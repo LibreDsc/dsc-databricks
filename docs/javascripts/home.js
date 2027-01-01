@@ -41,6 +41,29 @@
   group.hidden = false;
   show(0);
 
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    examples.forEach(function (example) {
+      var copy = document.createElement("button");
+      var reset;
+      copy.type = "button";
+      copy.textContent = "Copy";
+      copy.setAttribute("aria-live", "polite");
+      copy.addEventListener("click", async function () {
+        clearTimeout(reset);
+        try {
+          await navigator.clipboard.writeText(example.querySelector("pre").textContent);
+          copy.textContent = "Copied";
+        } catch (error) {
+          copy.textContent = "Copy failed";
+        }
+        reset = setTimeout(function () {
+          copy.textContent = "Copy";
+        }, 2500);
+      });
+      example.querySelector("figcaption").appendChild(copy);
+    });
+  }
+
   /* ---------------------------------------------------------------------- */
   /* Hero animation                                                         */
   /* ---------------------------------------------------------------------- */

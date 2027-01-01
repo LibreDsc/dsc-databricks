@@ -81,19 +81,23 @@
       <div class="mdx-hero__shade" aria-hidden="true"></div>
       {% include "partials/tabs.html" %}
       <div class="mdx-hero__content mdx-width">
-        <h1>From drift<br>to declared state</h1>
+        <span class="mdx-eyebrow">{{ config.site_name }}</span>
+        <h1>From <span class="mdx-drift">drift</span><br>to <span class="mdx-desired">declared state</span></h1>
         <p>
-          Describe the Databricks workspace you want in YAML or JSON, and let
-          Microsoft DSC reconcile it. One executable,
-          {{ total.count }}&nbsp;resource&nbsp;types.
+          Define your Databricks workspace in YAML or JSON.
+          Let Microsoft DSC keep it in the desired state.
         </p>
         <div class="mdx-actions">
           <a class="mdx-button" href="{{ 'getting-started/' | url }}">
-            Get started
+            Get started <span aria-hidden="true">&rarr;</span>
           </a>
-          <a class="mdx-button mdx-button--quiet" href="#how-it-works">
-            See how it works
-          </a>
+          <a class="mdx-button mdx-button--quiet" href="#resources">Browse resources</a>
+          <a class="mdx-github" href="{{ config.repo_url }}">GitHub <span aria-hidden="true">&nearr;</span></a>
+        </div>
+        <div class="mdx-facts">
+          <span>{{ total.count }} resources</span>
+          <span>One executable</span>
+          <span>Open source</span>
         </div>
         <div class="mdx-hero__counts" aria-hidden="true" hidden>
           <span><i class="mdx-dot mdx-dot--drift"></i><output>000</output> drifting</span>
@@ -106,19 +110,22 @@
     <!-- How it works -->
     <section class="mdx-section mdx-section--dark" id="how-it-works">
       <div class="mdx-width">
-        <h2>Declare it, preview it, keep it</h2>
+        <h2>Declare it. <span class="mdx-desired">Preview it.</span> Keep it.</h2>
         <div class="mdx-switch" role="group" aria-label="Examples" hidden>
-          <button type="button" aria-pressed="true">Declare</button>
-          <button type="button" aria-pressed="false">Preview</button>
-          <button type="button" aria-pressed="false">Export</button>
+          <button type="button" aria-pressed="true"><span aria-hidden="true">01 </span>Declare</button>
+          <button type="button" aria-pressed="false"><span aria-hidden="true">02 </span>Preview</button>
+          <button type="button" aria-pressed="false"><span aria-hidden="true">03 </span>Export</button>
         </div>
         <div class="mdx-example">
           <figure>
             <figcaption>
-              {% include ".icons/lucide/terminal.svg" %}
-              dsc config set -f secrets.dsc.yaml
+              <span>Input &middot; secrets.dsc.yaml</span>
             </figcaption>
-<pre><b>resources:</b>
+<pre tabindex="0"><b>$schema:</b> https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+<b>parameters:</b>
+  <b>storageKey:</b>
+    <b>type:</b> secureString
+<b>resources:</b>
   - <b>name:</b> platform scope
     <b>type:</b> LibreDsc.Databricks/SecretScope
     <b>properties:</b>
@@ -138,18 +145,18 @@
             <p>
               Declare a whole slice of the workspace in one document. The
               engine works out the order from dependsOn, applies each
-              resource, and reports what changed.
+              resource, and reports what changed. Supply storageKey as a secure
+              parameter when you apply the document.
             </p>
             <a href="{{ 'tutorials/manage-secrets-with-a-configuration/' | url }}">Manage secrets with a configuration</a>
           </div>
         </div>
         <div class="mdx-example">
-          <figure>
+          <figure class="mdx-output">
             <figcaption>
-              {% include ".icons/lucide/terminal.svg" %}
-              dsc config set -w -f catalog.dsc.yaml
+              <span>Output &middot; dsc config set -w -f catalog.dsc.yaml</span>
             </figcaption>
-<pre><b>metadata:</b>
+<pre tabindex="0"><b>metadata:</b>
   <b>Microsoft.DSC:</b>
     <b>executionType:</b> whatIf
 <b>results:</b>
@@ -157,11 +164,11 @@
   <b>result:</b>
     <b>beforeState:</b>
       <b>name:</b> engineering
-      <b>_exist:</b> false
+      <b>_exist:</b> <strong>false</strong>
     <b>afterState:</b>
       <b>name:</b> engineering
       <b>comment:</b> Engineering data
-      <b>_exist:</b> true</pre>
+      <b>_exist:</b> <strong>true</strong></pre>
           </figure>
           <div class="mdx-example__text">
             <h3>What-if, on every resource</h3>
@@ -174,12 +181,11 @@
           </div>
         </div>
         <div class="mdx-example">
-          <figure>
+          <figure class="mdx-output">
             <figcaption>
-              {% include ".icons/lucide/terminal.svg" %}
-              dsc resource export -r LibreDsc.Databricks/Cluster
+              <span>Output &middot; dsc resource export -r LibreDsc.Databricks/Cluster</span>
             </figcaption>
-<pre><b>resources:</b>
+<pre tabindex="0"><b>resources:</b>
 - <b>name:</b> etl-nightly
   <b>type:</b> LibreDsc.Databricks/Cluster
   <b>properties:</b>
@@ -205,17 +211,18 @@
     <!-- Resources -->
     <section class="mdx-section" id="resources">
       <div class="mdx-width">
-        <h2>{{ total.count }} resources, one contract</h2>
+        <h2><span>{{ total.count }} resources</span>, one contract</h2>
         <p class="mdx-lead">
           Every type supports get, set, test, delete, export and what-if, so a
           workspace behaves the same whichever corner of it you manage.
         </p>
         <div class="mdx-areas">
           {% for name, icon, pages in areas %}
-            <div class="mdx-area">
+            <div class="mdx-area mdx-area--{{ icon }}">
               <h3>
                 {% include ".icons/lucide/" ~ icon ~ ".svg" %}
                 {{ name }}
+                <span>{{ pages | length }}</span>
               </h3>
               <ul>
                 {% for label, page in pages %}
@@ -225,6 +232,7 @@
             </div>
           {% endfor %}
         </div>
+        <a class="mdx-reference" href="{{ 'reference/' | url }}">Compare all resources &rarr;</a>
       </div>
     </section>
 
