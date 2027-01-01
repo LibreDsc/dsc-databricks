@@ -638,7 +638,8 @@ func (h *SecretScopeHandler) SetWhatIf(ctx context.Context, desired SecretScopeS
 - `build.ps1 -ManifestList` writes one `dsc-databricks.dsc.manifests.json`
   instead of one file per manifest.
 - Things the engine does that shape the code here: it validates input AND
-  every output against the instance schema; it starts the binary three times (test, get, set)
+  every output against the instance schema; it starts the binary three times
+  (test, get, set)
   for each instance of a `dsc config set`; it skips Set when the test
   says the instance is in the desired state; it hides the resource's own
   messages when the input carries a write-only value, leaving the exit code
