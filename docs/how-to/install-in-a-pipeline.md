@@ -186,8 +186,13 @@ dsc config set -f databricks.dsc.yaml
 
 ## Choose the agent
 
-Use an x64 Linux agent for these examples. `Install-DscExe` 1.3.1 installs
-the x64 engine, and the `dsc-databricks` archive is the `linux_amd64` one.
+The examples run on an x64 Linux agent. On an ARM64 Linux agent, change two
+things:
+
+- Install a PSDSC version later than 1.3.1. `Install-DscExe` then picks the
+  ARM64 engine by itself, while version 1.3.1 always installs the x64 one.
+- Replace `linux_amd64` with `linux_arm64` in the name of the
+  `dsc-databricks` archive.
 
 ## Related
 
