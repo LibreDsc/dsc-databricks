@@ -64,7 +64,7 @@ the workspace. Then store these values:
             env:
               GITHUB_TOKEN: ${{ github.token }}
             run: |
-              Install-PSResource -Name PSDSC -Version 1.3.1 -Repository PSGallery -TrustRepository
+              Install-PSResource -Name PSDSC -Version 1.4.0 -Repository PSGallery -TrustRepository
               $token = ConvertTo-SecureString $env:GITHUB_TOKEN -AsPlainText -Force
               Install-DscExe -Version $env:DSC_VERSION -Token $token
 
@@ -126,7 +126,7 @@ the workspace. Then store these values:
       - checkout: self
 
       - pwsh: |
-          Install-PSResource -Name PSDSC -Version 1.3.1 -Repository PSGallery -TrustRepository
+          Install-PSResource -Name PSDSC -Version 1.4.0 -Repository PSGallery -TrustRepository
           Install-DscExe -Version $env:DSC_VERSION
 
           $tools = Join-Path $env:AGENT_TEMPDIRECTORY 'dsc-databricks'
@@ -186,13 +186,9 @@ dsc config set -f databricks.dsc.yaml
 
 ## Choose the agent
 
-The examples run on an x64 Linux agent. On an ARM64 Linux agent, change two
-things:
-
-- Install a PSDSC version later than 1.3.1. `Install-DscExe` then picks the
-  ARM64 engine by itself, while version 1.3.1 always installs the x64 one.
-- Replace `linux_amd64` with `linux_arm64` in the name of the
-  `dsc-databricks` archive.
+The examples run on an x64 Linux agent. On an ARM64 Linux agent, replace
+`linux_amd64` with `linux_arm64` in the name of the `dsc-databricks` archive.
+`Install-DscExe` picks the ARM64 engine by itself, from PSDSC 1.4.0 on.
 
 ## Related
 
