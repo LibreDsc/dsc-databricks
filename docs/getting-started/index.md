@@ -145,12 +145,15 @@ your `PATH`; the engine searches those folders on its own. Otherwise set
 
 Always make sure the above is set permanently if you use DSC's engine.
 
-!!! warning "`DSC_RESOURCE_PATH` replaces `PATH`"
+!!! warning "Before DSC 3.4, `DSC_RESOURCE_PATH` replaces `PATH`"
 
-    Once you define it, the engine searches those folders *instead of*
-    `PATH`, not in addition to it. List every directory holding manifests
-    you want discovered, separated by `;` on Windows and `:` elsewhere, or
-    resources you previously relied on will disappear.
+    DSC 3.3 and earlier search those folders *instead of* `PATH`. List every
+    directory holding manifests you want discovered, separated by `;` on
+    Windows and `:` elsewhere, or resources you previously relied on will
+    disappear.
+
+    From 3.4.0-preview.3 on, the engine searches those folders first and the
+    folders on `PATH` after them.
 
 ## Step 5: Verify
 

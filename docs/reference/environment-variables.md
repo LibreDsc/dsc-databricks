@@ -26,10 +26,10 @@ See [How to authenticate to Databricks][01] for complete procedures.
 
 ## Microsoft DSC engine variables
 
-| Variable            | Description                                                                                                                                                                                                                                                                               |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DSC_RESOURCE_PATH` | Directories the DSC engine searches for resource manifests. Optional: when unset, the engine searches the folders on `PATH`. When set, it searches these folders *instead of* `PATH`, so list every directory holding manifests you need — separated by `;` on Windows and `:` elsewhere. |
-| `DSC_TRACE_LEVEL`   | Diagnostic level: `OFF`, `ERROR`, `WARN`, `INFO`, `DEBUG`, or `TRACE`. Default: `WARN`.                                                                                                                                                                                                   |
+| Variable            | Description                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DSC_RESOURCE_PATH` | Directories the DSC engine searches for resource manifests, separated by `;` on Windows and `:` elsewhere. Optional: when unset, the engine searches the folders on `PATH`. When set, DSC 3.3 and earlier search these folders *instead of* `PATH`, so list every directory you need. From 3.4.0-preview.3 on, the engine searches them in addition to `PATH`. |
+| `DSC_TRACE_LEVEL`   | Diagnostic level: `OFF`, `ERROR`, `WARN`, `INFO`, `DEBUG`, or `TRACE`. Default: `WARN`.                                                                                                                                                                                                                                                                        |
 
 ## Module variables
 
