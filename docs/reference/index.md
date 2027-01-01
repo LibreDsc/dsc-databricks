@@ -78,8 +78,9 @@ DSC engine synthesizes `test` from `get`. See
 
 The build produces one manifest per resource, named
 `libredsc.databricks.<name>.dsc.resource.json`. The engine finds them by
-searching every folder on `PATH`. When `DSC_RESOURCE_PATH` is set, it
-searches the folders listed there instead of `PATH`.
+searching every folder on `PATH`. When `DSC_RESOURCE_PATH` is set, DSC 3.3
+and earlier search the folders listed there instead of `PATH`. From
+3.4.0-preview.3 on, the engine searches them in addition to `PATH`.
 
 Each manifest names its command as plain `dsc-databricks`, so the binary
 must be resolvable on `PATH` whichever discovery route you use. Keeping the
