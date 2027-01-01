@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	dsc "github.com/LibreDsc/dsc-go-rdk"
 	"github.com/databricks/sdk-go/notificationdestinations/v1"
@@ -579,4 +580,40 @@ func TestNotificationDestinationDeleteWhatIfValidation(t *testing.T) {
 		t.Errorf("messages = %v, want none on a validation error", messages)
 	}
 	assertInvalidInputContains(t, h.Delete(ctx, state), "id or display_name")
+}
+
+func TestWaitForNotificationDestinationName(t *testing.T) {
+	oldTimeout, oldInterval := settingReadBackTimeout, settingReadBackInterval
+	settingReadBackTimeout, settingReadBackInterval = 60*time.Millisecond, 5*time.Millisecond
+	t.Cleanup(func() { settingReadBackTimeout, settingReadBackInterval = oldTimeout, oldInterval })
+
+	tests := []struct {
+		err         error
+		name        string
+		ids         []string // ids returned by successive lookups; the last one repeats
+		wantLookups int      // exact number of lookups, 0 when it waits for the timeout
+	}{
+		{name: "listed at once", ids: []string{"id-1"}, wantLookups: 1},
+		{name: "listed after a while", ids: []string{"", "", "id-1"}, wantLookups: 3},
+		{name: "never listed gives up", ids: []string{""}},
+		{name: "a failing listing gives up", ids: []string{""}, err: errors.New("listing failed"), wantLookups: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lookups := 0
+			waitForNotificationDestinationName(t.Context(), "id-1", "on-call", func(_ context.Context, name string) (string, error) {
+				if name != "on-call" {
+					t.Errorf("looked up %q, want on-call", name)
+				}
+				lookups++
+				return tt.ids[min(lookups, len(tt.ids))-1], tt.err
+			})
+			if tt.wantLookups != 0 && lookups != tt.wantLookups {
+				t.Errorf("lookups = %d, want %d", lookups, tt.wantLookups)
+			}
+			if tt.wantLookups == 0 && lookups < 2 {
+				t.Errorf("lookups = %d, want retries until the timeout", lookups)
+			}
+		})
+	}
 }

@@ -21,6 +21,12 @@ const (
 	MsgReadLagging   = "%s: reads of %s still return the previous value; reporting the value that was written"
 )
 
+// Messages for a write that a lookup by name cannot confirm yet.
+const (
+	MsgNameLookupLagging = "%s: written, but a lookup by %s does not find it yet"
+	MsgNameLookupFailed  = "%s: written, but the lookup by %s that confirms it failed: %s"
+)
+
 // What-if messages: emitted by SetWhatIf instead of the mutating message.
 const (
 	MsgWhatIfCreate = "%s: would create %s"

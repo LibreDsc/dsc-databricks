@@ -434,6 +434,25 @@ func findNotificationDestinationByName(ctx context.Context, w *notificationdesti
 	return id, nil
 }
 
+// waitForNotificationDestinationName waits until a lookup by name finds the
+// destination that was just created or renamed. The API has no get by name,
+// and its listing can lag behind a write for a moment: a Set that returned
+// earlier would let the next get or test by display_name report the
+// destination as missing, and let the next set create a duplicate. The write
+// itself succeeded, so a listing that fails or never catches up is logged
+// and not returned as an error.
+func waitForNotificationDestinationName(ctx context.Context, id, name string, find func(context.Context, string) (string, error)) {
+	found, err := readBackUntil(ctx,
+		func(ctx context.Context) (string, error) { return find(ctx, name) },
+		func(found string) bool { return found == id })
+	switch {
+	case err != nil:
+		logWarnf(MsgNameLookupFailed, "NotificationDestination", "display_name="+name, err.Error())
+	case found != id:
+		logWarnf(MsgNameLookupLagging, "NotificationDestination", "display_name="+name)
+	}
+}
+
 func (h *NotificationDestinationHandler) Get(ctx context.Context, in NotificationDestinationState) (NotificationDestinationState, error) {
 	if err := requireAtLeastOne("id or display_name", in.ID, in.DisplayName); err != nil {
 		return in, err
@@ -497,6 +516,11 @@ func (h *NotificationDestinationHandler) Set(ctx context.Context, desired Notifi
 		if _, err := w.UpdateNotificationDestination(ctx, buildNotificationDestinationUpdateRequest(&desired, &current)); err != nil {
 			return desired, fmt.Errorf("failed to update notification destination: %w", err)
 		}
+		if desired.DisplayName != "" && desired.DisplayName != current.DisplayName {
+			waitForNotificationDestinationName(ctx, current.ID, desired.DisplayName, func(ctx context.Context, name string) (string, error) {
+				return findNotificationDestinationByName(ctx, w, name)
+			})
+		}
 		return h.Get(ctx, NotificationDestinationState{ID: current.ID})
 	}
 
@@ -512,7 +536,11 @@ func (h *NotificationDestinationHandler) Set(ctx context.Context, desired Notifi
 	if err != nil {
 		return desired, fmt.Errorf("failed to create notification destination: %w", err)
 	}
-	return h.Get(ctx, NotificationDestinationState{ID: deref(created.Id), DisplayName: desired.DisplayName})
+	id := deref(created.Id)
+	waitForNotificationDestinationName(ctx, id, desired.DisplayName, func(ctx context.Context, name string) (string, error) {
+		return findNotificationDestinationByName(ctx, w, name)
+	})
+	return h.Get(ctx, NotificationDestinationState{ID: id, DisplayName: desired.DisplayName})
 }
 
 // SetWhatIf predicts the state Set would produce without touching the
