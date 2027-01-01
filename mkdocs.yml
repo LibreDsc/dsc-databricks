@@ -58,6 +58,10 @@ extra_css:
   - stylesheets/extra.css
   - stylesheets/faq.css
 
+extra:
+  # The latest release in CHANGELOG.md, set by .github/workflows/docs.yml.
+  release: !ENV [DOCS_RELEASE, ""]
+
 markdown_extensions:
   - admonition
   - attr_list

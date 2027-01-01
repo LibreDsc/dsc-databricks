@@ -39,8 +39,26 @@ jobs:
     - name: Install Zensical
       run: pip install zensical==0.1.8 ghp-import==2.1.0
 
+    # The announcement bar shows this version. Reading it here means there is no
+    # copy that a release can leave behind.
+    - name: Read the latest release from CHANGELOG.md
+      run: |
+        release=$(sed -nE 's/^## Release (v[0-9]+\.[0-9]+\.[0-9]+) .*/\1/p' CHANGELOG.md | head -n 1)
+        if [ -z "$release" ]; then
+          echo "::error file=CHANGELOG.md::No '## Release vX.Y.Z (date)' heading found."
+          exit 1
+        fi
+        echo "DOCS_RELEASE=$release" >> "$GITHUB_ENV"
+
     - name: Build site
       run: zensical build --clean --strict
+
+    - name: Check that the site shows the latest release
+      run: |
+        if ! grep -qF "<span class=\"mdx-announce__tag\">$DOCS_RELEASE</span>" site/getting-started/index.html; then
+          echo "::error file=overrides/main.html::The announcement bar does not show $DOCS_RELEASE, the latest release in CHANGELOG.md."
+          exit 1
+        fi
 
     # Zensical has no deploy command. ghp-import is what `mkdocs gh-deploy`
     # used, so the site keeps publishing from the gh-pages branch.

@@ -1,15 +1,18 @@
 {#-
   Every page except the landing page, which extends base.html directly.
 
-  The announcement names the latest release: update it when a release is worth
-  announcing, or empty the block to remove the bar. Readers can dismiss it,
-  and it returns when the text changes.
+  The announcement names the latest release. The docs workflow reads that
+  version from CHANGELOG.md, so never type one here, and keep the text true for
+  every release. A local preview has no version and shows no bar. Readers can
+  dismiss the bar, and it returns when the version changes.
 -#}
 {% extends "base.html" %}
 
-{% block announce %}
+{% block announce -%}
+  {%- if config.extra.release %}
   <a class="mdx-announce" href="{{ 'getting-started/changelog/' | url }}">
-    <span class="mdx-announce__tag">v0.9.0</span>
-    Eight new resources, and every delete can now be previewed.
+    <span class="mdx-announce__tag">{{ config.extra.release }}</span>
+    The latest release is out. See what changed.
   </a>
+  {%- endif -%}
 {% endblock %}
