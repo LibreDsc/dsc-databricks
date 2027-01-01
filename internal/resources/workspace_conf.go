@@ -22,13 +22,22 @@ type WorkspaceConfState struct {
 	Value string `json:"value,omitempty" description:"The configuration value. Boolean keys accept 'true' or 'false'. Integer keys like maxTokenLifetimeDays accept numeric strings."`
 }
 
+// ExportName names an exported configuration key after the key itself.
+func (s WorkspaceConfState) ExportName() string {
+	return s.Key
+}
+
 func workspaceConfConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/WorkspaceConf",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage Databricks workspace configuration (advanced settings).",
 		Tags:        []string{"databricks", "workspace", "configuration", "advanced"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		ExitCodes:   databricksExitCodes(),
+		// Export reads the well-known keys and ignores its filter argument, so
+		// the engine filters the results.
+		ExportFilter: dsc.ExportFilterEngine,
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks workspace configuration keys.",
 			AllowAdditionalProperties: true,
@@ -74,9 +83,13 @@ func (h *WorkspaceConfHandler) Get(ctx context.Context, in WorkspaceConfState) (
 	}
 
 	logDebugf(MsgLookup, "WorkspaceConf", "key="+in.Key)
+	// A configuration key cannot be absent from a workspace, so a failed read
+	// is never "not found": it is an error (the API rejects a key it does not
+	// know). Only a successful answer that leaves the key out is reported as
+	// _exist:false below.
 	result, err := getWorkspaceConf(ctx, c, []string{in.Key})
 	if err != nil {
-		return in, err
+		return in, fmt.Errorf("failed to read configuration %q: %w", in.Key, err)
 	}
 
 	if value, ok := result[in.Key]; ok {
@@ -144,6 +157,15 @@ func (h *WorkspaceConfHandler) Delete(_ context.Context, _ WorkspaceConfState) e
 	// workspace.  A Delete call is a no-op.  The user should set the value to
 	// the desired default instead.
 	return nil
+}
+
+// DeleteWhatIf reports what Delete would do. Delete is a no-op — a
+// configuration key cannot be removed and is not reset either — so there is
+// nothing to predict: no messages, and no API call that could fail where
+// Delete itself would succeed.
+func (h *WorkspaceConfHandler) DeleteWhatIf(_ context.Context, in WorkspaceConfState) ([]string, error) {
+	logDebugf(MsgSkipping, "WorkspaceConf", "delete of key="+in.Key, "configuration keys cannot be deleted; the value stays as it is")
+	return nil, nil
 }
 
 func (h *WorkspaceConfHandler) Export(ctx context.Context, _ WorkspaceConfState) ([]WorkspaceConfState, error) {

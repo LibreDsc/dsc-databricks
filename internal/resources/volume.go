@@ -16,13 +16,19 @@ type VolumeState struct {
 	Name            string `json:"name" description:"Name of the volume, relative to its parent schema."`
 	CatalogName     string `json:"catalog_name" description:"Name of the parent catalog."`
 	SchemaName      string `json:"schema_name" description:"Name of the parent schema."`
-	FullName        string `json:"full_name,omitempty" description:"Full name of the volume in the form catalog_name.schema_name.volume_name. (read-only)"`
-	VolumeType      string `json:"volume_type,omitempty" description:"The type of the volume: MANAGED or EXTERNAL. Required when creating. (create-only)" enum:"MANAGED,EXTERNAL"`
+	FullName        string `json:"full_name,omitempty" description:"Full name of the volume in the form catalog_name.schema_name.volume_name. (read-only)" dsc:"readOnly"`
+	VolumeType      string `json:"volume_type,omitempty" description:"The type of the volume: MANAGED or EXTERNAL. Required when creating. (create-only)" enum:"MANAGED,EXTERNAL" dsc:"openEnum"`
 	StorageLocation string `json:"storage_location,omitempty" description:"Storage location of the volume. Required when creating an EXTERNAL volume; computed by the server for MANAGED volumes. (create-only)"`
 	Comment         string `json:"comment,omitempty" description:"User-provided free-form text description."`
 	Owner           string `json:"owner,omitempty" description:"Username of the current owner of the volume."`
-	VolumeID        string `json:"volume_id,omitempty" description:"Unique identifier of the volume. (read-only)"`
-	MetastoreID     string `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)"`
+	VolumeID        string `json:"volume_id,omitempty" description:"Unique identifier of the volume. (read-only)" dsc:"readOnly"`
+	MetastoreID     string `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)" dsc:"readOnly"`
+}
+
+// ExportName names an exported volume by its three-level name,
+// catalog.schema.volume.
+func (s VolumeState) ExportName() string {
+	return joinNonEmpty(".", s.CatalogName, s.SchemaName, s.Name)
 }
 
 // volumeFullName returns the three-level identifier catalog.schema.volume.
@@ -32,11 +38,13 @@ func volumeFullName(catalogName, schemaName, name string) string {
 
 func volumeConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/Volume",
-		Version:     "0.1.0",
-		Description: "Manage Unity Catalog volumes in a Databricks workspace.",
-		Tags:        []string{"databricks", "volume", "unitycatalog"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/Volume",
+		Version:      resourceVersion(),
+		Description:  "Manage Unity Catalog volumes in a Databricks workspace.",
+		Tags:         []string{"databricks", "volume", "unitycatalog"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Unity Catalog volumes.",
 			AllowAdditionalProperties: true,
@@ -82,12 +90,17 @@ func (h *VolumeHandler) Get(ctx context.Context, in VolumeState) (VolumeState, e
 	logDebugf(MsgLookup, "Volume", "full_name="+fullName)
 	v, err := w.GetVolume(ctx, volumes.GetVolumeRequest{FullNameArg: new(fullName)})
 	if err != nil {
-		logInfof(MsgNotFound, "Volume", "full_name="+fullName)
-		return dsc.NotFound(VolumeState{
-			Name:        in.Name,
-			CatalogName: in.CatalogName,
-			SchemaName:  in.SchemaName,
-		}, "Volume", "full_name="+fullName)
+		// A missing parent catalog or schema is answered with a 404 as well,
+		// so a volume below a parent that does not exist is simply absent.
+		if isNotFound(err) {
+			logInfof(MsgNotFound, "Volume", "full_name="+fullName)
+			return dsc.NotFound(VolumeState{
+				Name:        in.Name,
+				CatalogName: in.CatalogName,
+				SchemaName:  in.SchemaName,
+			}, "Volume", "full_name="+fullName)
+		}
+		return in, fmt.Errorf("failed to get volume: %w", err)
 	}
 
 	return volumeInfoToState(v), nil
@@ -246,8 +259,28 @@ func (h *VolumeHandler) Delete(ctx context.Context, in VolumeState) error {
 	return err
 }
 
+// DeleteWhatIf predicts what Delete would do without touching the volume.
+func (h *VolumeHandler) DeleteWhatIf(ctx context.Context, in VolumeState) ([]string, error) {
+	if err := requireFields(
+		field{"name", in.Name},
+		field{"catalog_name", in.CatalogName},
+		field{"schema_name", in.SchemaName},
+	); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	fullName := volumeFullName(in.CatalogName, in.SchemaName, in.Name)
+	return whatIfDelete(current.ShouldExist(), "Volume", "full_name="+fullName), nil
+}
+
 // Export walks catalog -> schema -> volume, which issues one list call per
-// schema; on large metastores this is expensive.
+// schema; on large metastores this is expensive. A catalog or schema that
+// cannot be listed does not sink the export: one that disappeared meanwhile
+// is skipped silently, any other failure is reported with a warning.
 func (h *VolumeHandler) Export(ctx context.Context, _ VolumeState) ([]VolumeState, error) {
 	c, err := workspaceClient(ctx, catalogs.NewClient)
 	if err != nil {
@@ -273,7 +306,9 @@ func (h *VolumeHandler) Export(ctx context.Context, _ VolumeState) ([]VolumeStat
 		catalogName := deref(cat.Name)
 		schemaList, err := collectAll(s.ListSchemasIter(ctx, schemas.ListSchemasRequest{CatalogName: new(catalogName)}))
 		if err != nil {
-			logInfof(MsgSkipping, "Volume", "catalog="+catalogName, err)
+			if !isNotFound(err) {
+				logWarnf(MsgExportSkipped, "Volume", "catalog="+catalogName, err.Error())
+			}
 			continue
 		}
 		for _, sch := range schemaList {
@@ -282,7 +317,9 @@ func (h *VolumeHandler) Export(ctx context.Context, _ VolumeState) ([]VolumeStat
 				SchemaName:  sch.Name,
 			}))
 			if err != nil {
-				logInfof(MsgSkipping, "Volume", "schema="+deref(sch.FullName), err)
+				if !isNotFound(err) {
+					logWarnf(MsgExportSkipped, "Volume", "schema="+deref(sch.FullName), err.Error())
+				}
 				continue
 			}
 			for _, v := range volumeList {

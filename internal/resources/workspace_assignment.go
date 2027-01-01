@@ -60,6 +60,17 @@ func workspaceAssignmentKey(s *WorkspaceAssignmentState) string {
 	return key + " principal_id=" + strconv.FormatInt(s.PrincipalID, 10)
 }
 
+// ExportName names an exported assignment after its workspace and principal,
+// as "<workspace_id>/<principal>", preferring the principal's name over its
+// numeric ID.
+func (s WorkspaceAssignmentState) ExportName() string {
+	principal := positiveID(s.PrincipalID)
+	if _, name := s.principalName(); name != "" {
+		principal = name
+	}
+	return joinNonEmpty("/", positiveID(s.WorkspaceID), principal)
+}
+
 // workspaceAssignmentIdentity returns a state holding only the identifying
 // fields in the form the caller supplied them, so output echoes the input and
 // no spurious differences appear.
@@ -76,10 +87,17 @@ func workspaceAssignmentIdentity(s *WorkspaceAssignmentState) WorkspaceAssignmen
 func workspaceAssignmentConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/WorkspaceAssignment",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage the assignment of account-level principals to a Databricks workspace",
 		Tags:        []string{"databricks", "workspace", "assignment", "permissions", "iam", "account"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		TestReturn:  dsc.TestReturnStateAndDiff,
+		// Export needs workspace_id from the filter to know which workspace
+		// to list, so the resource filters itself. workspace_id is the only
+		// required property, so a filter is a valid instance and needs no
+		// schema of its own.
+		ExportFilter: dsc.ExportFilterNative,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing the assignment of account-level principals to a Databricks workspace.",
 			AllowAdditionalProperties: true,
@@ -88,9 +106,11 @@ func workspaceAssignmentConfig() dsc.ResourceConfig {
 	}
 }
 
-// workspaceAssignmentSchemaOverrides constrains the items of the permissions
-// array to the permission levels the API accepts. The enum struct tag only
-// covers string properties, not the items of a string array.
+// workspaceAssignmentSchemaOverrides documents the permission levels the API
+// accepts on the items of the permissions array, as an open enumeration (see
+// openEnum): the schema also validates the permissions the API returns, and
+// Set rejects any other value itself. The enum struct tag only covers string
+// properties, not the items of a string array.
 func workspaceAssignmentSchemaOverrides(schema map[string]any) {
 	props, ok := schema["properties"].(map[string]any)
 	if !ok {
@@ -104,7 +124,8 @@ func workspaceAssignmentSchemaOverrides(schema map[string]any) {
 	if !ok {
 		return
 	}
-	items["enum"] = workspaceAssignmentPermissions
+	delete(items, "enum")
+	items["anyOf"] = openEnum(workspaceAssignmentPermissions)
 }
 
 // WorkspaceAssignmentHandler handles WorkspaceAssignment resource operations.
@@ -536,9 +557,9 @@ func (h *WorkspaceAssignmentHandler) Test(ctx context.Context, desired Workspace
 	}
 
 	result := dsc.TestResult[WorkspaceAssignmentState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	// CompareStates skips canonical properties; settle existence first.
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	result.DifferingProperties = dsc.CompareStates(normalizedWorkspaceAssignmentState(&desired), actual)
@@ -576,6 +597,22 @@ func (h *WorkspaceAssignmentHandler) Delete(ctx context.Context, in WorkspaceAss
 	return nil
 }
 
+// DeleteWhatIf predicts what Delete would do without changing the
+// assignment. The principal lookup and the assignment listing are read-only.
+// A named principal the account does not have holds no assignment, so there
+// is nothing to delete.
+func (h *WorkspaceAssignmentHandler) DeleteWhatIf(ctx context.Context, in WorkspaceAssignmentState) ([]string, error) {
+	if err := validateWorkspaceAssignmentIdentity(&in); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "WorkspaceAssignment", workspaceAssignmentKey(&in)), nil
+}
+
 // workspaceAssignmentsToStates converts the assignments of one workspace
 // into states. Entries that carry an error, no principal ID, or no
 // permissions are not assignments and are left out.
@@ -605,6 +642,11 @@ func workspaceAssignmentsToStates(workspaceID int64, assignments []accessmanagem
 // lists that workspace's assignments, without it it returns nothing. Walking
 // every workspace of the account would need the account's workspace list,
 // which is a different API with its own permissions, and would be unbounded.
+//
+// The API only takes the workspace. Any other property in the filter
+// (a principal name or ID, permissions) narrows the result here, with the
+// matching rules the engine uses when it filters an export itself; see
+// matchesExportFilter.
 func (h *WorkspaceAssignmentHandler) Export(ctx context.Context, filter WorkspaceAssignmentState) ([]WorkspaceAssignmentState, error) {
 	if filter.WorkspaceID <= 0 {
 		logInfof(MsgSkipping, "WorkspaceAssignment", "export",
@@ -622,5 +664,17 @@ func (h *WorkspaceAssignmentHandler) Export(ctx context.Context, filter Workspac
 	if err != nil {
 		return nil, fmt.Errorf("failed to list workspace permission assignments: %w", err)
 	}
-	return workspaceAssignmentsToStates(filter.WorkspaceID, assignments), nil
+	return filterWorkspaceAssignments(&filter, workspaceAssignmentsToStates(filter.WorkspaceID, assignments)), nil
+}
+
+// filterWorkspaceAssignments keeps the assignments that match every property
+// the export filter sets.
+func filterWorkspaceAssignments(filter *WorkspaceAssignmentState, states []WorkspaceAssignmentState) []WorkspaceAssignmentState {
+	var kept []WorkspaceAssignmentState
+	for i := range states {
+		if matchesExportFilter(filter, &states[i]) {
+			kept = append(kept, states[i])
+		}
+	}
+	return kept
 }

@@ -3,6 +3,7 @@ package resources
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,6 +26,10 @@ var testableResources = []string{
 	"LibreDsc.Databricks/SecretScope",
 	"LibreDsc.Databricks/SecretAcl",
 	"LibreDsc.Databricks/WorkspaceAssignment",
+	"LibreDsc.Databricks/AccountServicePrincipal",
+	"LibreDsc.Databricks/GitCredential",
+	"LibreDsc.Databricks/IpAccessList",
+	"LibreDsc.Databricks/NotificationDestination",
 }
 
 // expectedRequired pins the schema required lists so tag changes that would
@@ -56,6 +61,14 @@ var expectedRequired = map[string][]string{
 	"LibreDsc.Databricks/AccountSetting":          {"setting_name"},
 	"LibreDsc.Databricks/WorkspaceAssignment":     {"workspace_id"},
 	"LibreDsc.Databricks/ClusterPolicyPermission": {}, // policy_id OR policy_name, plus one of three principals
+	"LibreDsc.Databricks/InstancePool":            {}, // instance_pool_id OR instance_pool_name
+	"LibreDsc.Databricks/GlobalInitScript":        {}, // script_id OR name
+	"LibreDsc.Databricks/AccountServicePrincipal": {"display_name"},
+	"LibreDsc.Databricks/GitCredential":           {}, // credential_id OR git_provider
+	"LibreDsc.Databricks/WorkspaceBinding":        {"securable_name", "securable_type", "workspace_id"},
+	"LibreDsc.Databricks/NotificationDestination": {}, // id OR display_name
+	"LibreDsc.Databricks/IpAccessList":            {}, // list_id OR label
+	"LibreDsc.Databricks/Permission":              {"object_id", "object_type"},
 }
 
 // schemaDoc is the subset of the generated JSON Schema the tests assert on.
@@ -91,8 +104,8 @@ func TestManifestCapabilities(t *testing.T) {
 
 	for _, manifest := range m.Manifests() {
 		t.Run(manifest.Type, func(t *testing.T) {
-			if manifest.Version != "0.1.0" {
-				t.Errorf("version = %q, want 0.1.0", manifest.Version)
+			if manifest.Version != resourceVersion() {
+				t.Errorf("version = %q, want %q", manifest.Version, resourceVersion())
 			}
 			if manifest.Get == nil {
 				t.Errorf("get method missing")
@@ -129,10 +142,57 @@ func TestManifestCapabilities(t *testing.T) {
 			if !wantTest && manifest.Test != nil {
 				t.Errorf("test method advertised but resource relies on synthetic test")
 			}
-			if manifest.Test != nil && manifest.Test.Return != "state" {
-				t.Errorf("test.return = %q, want state", manifest.Test.Return)
+			// The engine recomputes differingProperties itself for a test
+			// that returns "state"; a custom Test must return its own list.
+			if manifest.Test != nil && manifest.Test.Return != "stateAndDiff" {
+				t.Errorf("test.return = %q, want stateAndDiff", manifest.Test.Return)
 			}
+			assertManifestConventions(t, manifest)
 		})
+	}
+}
+
+// assertManifestConventions checks the manifest invariants every resource
+// meets.
+func assertManifestConventions(t *testing.T, manifest *dsc.Manifest) {
+	t.Helper()
+
+	// The instance travels over stdin, never on the command line.
+	inputs := map[string]string{"get": manifest.Get.Input, "set": manifest.Set.Input}
+	if manifest.Test != nil {
+		inputs["test"] = manifest.Test.Input
+	}
+	if manifest.Delete != nil {
+		inputs["delete"] = manifest.Delete.Input
+	}
+	if manifest.Export != nil {
+		inputs["export"] = manifest.Export.Input
+	}
+	for method, input := range inputs {
+		if input != dsc.InputStdin {
+			t.Errorf("%s.input = %q, want %q", method, input, dsc.InputStdin)
+		}
+	}
+
+	// Every resource implements WhatIfDeletable.
+	if manifest.Delete != nil {
+		deleteArgs, err := json.Marshal(manifest.Delete.Args)
+		if err != nil || !strings.Contains(string(deleteArgs), `"whatIfArg":"--what-if"`) {
+			t.Errorf("delete args = %s, want whatIfArg --what-if entry", deleteArgs)
+		}
+	}
+
+	// Every resource declares who filters export input.
+	if manifest.Export != nil && manifest.Export.SupportsFiltering == nil && manifest.Export.Schema == nil {
+		t.Errorf("export declares neither supportsFiltering nor a filter schema")
+	}
+
+	// Every resource advertises the shared Databricks exit codes.
+	for _, rule := range databricksExitCodes() {
+		code := strconv.Itoa(int(rule.Code))
+		if manifest.ExitCodes[code] != rule.Description {
+			t.Errorf("exitCodes[%s] = %q, want %q", code, manifest.ExitCodes[code], rule.Description)
+		}
 	}
 }
 
@@ -206,7 +266,11 @@ func TestUserSchemaEntitlementsEnum(t *testing.T) {
 					Items struct {
 						Properties struct {
 							Value struct {
-								Enum []string `json:"enum"`
+								Enum  []string `json:"enum"`
+								AnyOf []struct {
+									Type string   `json:"type"`
+									Enum []string `json:"enum"`
+								} `json:"anyOf"`
 							} `json:"value"`
 						} `json:"properties"`
 					} `json:"items"`
@@ -216,7 +280,17 @@ func TestUserSchemaEntitlementsEnum(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			t.Fatalf("failed to unmarshal schema: %v", err)
 		}
-		enum := doc.Properties.Entitlements.Items.Properties.Value.Enum
+		// The entitlement values are an open enumeration: the schema also
+		// validates what the API returns, so a value Databricks adds later
+		// must still validate.
+		value := doc.Properties.Entitlements.Items.Properties.Value
+		if len(value.Enum) != 0 {
+			t.Errorf("entitlements value carries a closed enum %v, want an open one", value.Enum)
+		}
+		if len(value.AnyOf) != 2 || value.AnyOf[1].Type != "string" {
+			t.Fatalf("entitlements value anyOf = %+v, want the known values next to any string", value.AnyOf)
+		}
+		enum := value.AnyOf[0].Enum
 		if !slices.Contains(enum, "workspace-access") || !slices.Contains(enum, "databricks-sql-access") {
 			t.Errorf("entitlements value enum = %v, want workspace entitlement values", enum)
 		}

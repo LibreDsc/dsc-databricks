@@ -42,6 +42,7 @@ Describe 'Databricks Schema Resource' -Tag 'Databricks', 'Schema', 'UnityCatalog
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -163,6 +164,18 @@ Describe 'Databricks Schema Resource' -Tag 'Databricks', 'Schema', 'UnityCatalog
             $result = dsc resource test -r LibreDsc.Databricks/Schema --input $inputJson | ConvertFrom-Json
             $result.inDesiredState | Should -Be $false
         }
+
+        It 'should report inDesiredState=true for an absent schema declared with _exist=false' {
+            $inputJson = @{
+                name         = New-TestSchemaName
+                catalog_name = $script:ucEnv.CatalogName
+                _exist       = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/Schema --input $inputJson | ConvertFrom-Json
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'WhatIf Operation' -Tag 'WhatIf' {
@@ -188,6 +201,22 @@ Describe 'Databricks Schema Resource' -Tag 'Databricks', 'Schema', 'UnityCatalog
             $inputJson = @{ name = $script:whatIfSchemaName; catalog_name = $script:ucEnv.CatalogName } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Schema --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict schema deletion without deleting anything' {
+            if (-not $script:schemaCreated) { Set-ItResult -Skipped -Because 'the schema fixture was not created' }
+            $inputJson = @{ name = $script:testSchemaName; catalog_name = $script:ucEnv.CatalogName } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Schema --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testSchemaName))
+        }
+
+        It 'should not have deleted the schema' {
+            if (-not $script:schemaCreated) { Set-ItResult -Skipped -Because 'the schema fixture was not created' }
+            $inputJson = @{ name = $script:testSchemaName; catalog_name = $script:ucEnv.CatalogName } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/Schema --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

@@ -13,16 +13,17 @@ import (
 type AzureManagedIdentityState struct {
 	AccessConnectorID string `json:"access_connector_id" description:"Azure resource ID of the Azure Databricks Access Connector."`
 	ManagedIdentityID string `json:"managed_identity_id,omitempty" description:"Azure resource ID of a user-assigned managed identity. Omit to use the connector's system-assigned identity."`
-	CredentialID      string `json:"credential_id,omitempty" description:"Databricks internal ID of the managed identity credential. (read-only)"`
+	CredentialID      string `json:"credential_id,omitempty" description:"Databricks internal ID of the managed identity credential. (read-only)" dsc:"readOnly"`
 }
 
 // AzureServicePrincipalState models an Azure service principal credential
-// block. client_secret is write-only: the API never returns it, so drift on
-// the secret cannot be detected.
+// block. client_secret is a secret and write-only: it accepts a plain string
+// or the engine's secureString wrapper, the API never returns it, and drift
+// on the secret cannot be detected.
 type AzureServicePrincipalState struct {
-	ApplicationID string `json:"application_id" description:"Application (client) ID of the Azure Active Directory application."`
-	DirectoryID   string `json:"directory_id" description:"Directory (tenant) ID of the Azure Active Directory application."`
-	ClientSecret  string `json:"client_secret,omitempty" description:"Client secret of the application. Write-only; never returned by the API."`
+	ApplicationID string           `json:"application_id" description:"Application (client) ID of the Azure Active Directory application."`
+	DirectoryID   string           `json:"directory_id" description:"Directory (tenant) ID of the Azure Active Directory application."`
+	ClientSecret  dsc.SecureString `json:"client_secret,omitempty" description:"Client secret of the application. Accepts a secureString parameter or the secret() function directly. Write-only; never returned by the API."`
 }
 
 // StorageCredentialState represents the full state of a Unity Catalog storage
@@ -36,20 +37,28 @@ type StorageCredentialState struct {
 	Name                  string                      `json:"name" description:"Name of the storage credential. Unique among storage and service credentials within the metastore."`
 	Comment               string                      `json:"comment,omitempty" description:"User-provided free-form text description."`
 	Owner                 string                      `json:"owner,omitempty" description:"Username of the current owner of the storage credential."`
-	IsolationMode         string                      `json:"isolation_mode,omitempty" description:"Whether the credential is accessible from all workspaces or a specific set. Valid values: ISOLATION_MODE_ISOLATED, ISOLATION_MODE_OPEN." enum:"ISOLATION_MODE_ISOLATED,ISOLATION_MODE_OPEN"`
-	ID                    string                      `json:"id,omitempty" description:"Unique identifier of the storage credential. (read-only)"`
-	MetastoreID           string                      `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)"`
+	IsolationMode         string                      `json:"isolation_mode,omitempty" description:"Whether the credential is accessible from all workspaces or a specific set. Valid values: ISOLATION_MODE_ISOLATED, ISOLATION_MODE_OPEN." enum:"ISOLATION_MODE_ISOLATED,ISOLATION_MODE_OPEN" dsc:"openEnum"`
+	ID                    string                      `json:"id,omitempty" description:"Unique identifier of the storage credential. (read-only)" dsc:"readOnly"`
+	MetastoreID           string                      `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)" dsc:"readOnly"`
 	ReadOnly              bool                        `json:"read_only" dsc:"optional" description:"Whether the credential is usable only for read operations."`
 	SkipValidation        bool                        `json:"skip_validation,omitempty" description:"Skip validation of the credential when creating or updating. Write-only behavior toggle."`
 }
 
+// ExportName names an exported storage credential after the credential.
+func (s StorageCredentialState) ExportName() string {
+	return s.Name
+}
+
 func storageCredentialConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/StorageCredential",
-		Version:     "0.1.0",
-		Description: "Manage Unity Catalog storage credentials in a Databricks workspace.",
-		Tags:        []string{"databricks", "storagecredential", "unitycatalog", "storage"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/StorageCredential",
+		Version:      resourceVersion(),
+		Description:  "Manage Unity Catalog storage credentials in a Databricks workspace.",
+		Tags:         []string{"databricks", "storagecredential", "unitycatalog", "storage"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Unity Catalog storage credentials.",
 			AllowAdditionalProperties: true,
@@ -106,7 +115,7 @@ func aspStateToSdk(s *AzureServicePrincipalState) *uccredentials.AzureServicePri
 	return &uccredentials.AzureServicePrincipal{
 		ApplicationId: optional(s.ApplicationID),
 		DirectoryId:   optional(s.DirectoryID),
-		ClientSecret:  optional(s.ClientSecret),
+		ClientSecret:  optional(s.ClientSecret.Value()),
 	}
 }
 
@@ -202,8 +211,11 @@ func (h *StorageCredentialHandler) Get(ctx context.Context, in StorageCredential
 	logDebugf(MsgLookup, "StorageCredential", "name="+in.Name)
 	c, err := w.GetStorageCredential(ctx, uccredentials.GetStorageCredentialRequest{NameArg: new(in.Name)})
 	if err != nil {
-		logInfof(MsgNotFound, "StorageCredential", "name="+in.Name)
-		return dsc.NotFound(StorageCredentialState{Name: in.Name}, "StorageCredential", "name="+in.Name)
+		if isNotFound(err) {
+			logInfof(MsgNotFound, "StorageCredential", "name="+in.Name)
+			return dsc.NotFound(StorageCredentialState{Name: in.Name}, "StorageCredential", "name="+in.Name)
+		}
+		return in, fmt.Errorf("failed to get storage credential: %w", err)
 	}
 
 	return storageCredentialInfoToState(c), nil
@@ -259,8 +271,8 @@ func (h *StorageCredentialHandler) Set(ctx context.Context, desired StorageCrede
 
 // projectStorageCredentialCreate returns the state Set's create path would
 // produce. id, metastore_id, and the nested credential_id are computed by the
-// server and stay empty; client_secret is write-only and never appears in Get
-// output, so it is omitted from the projection. Owner and isolation_mode are
+// server and stay empty; client_secret is a write-only secret that never
+// appears in Get output, so a projection never carries it. Owner and isolation_mode are
 // applied by the chained post-create update.
 func projectStorageCredentialCreate(desired *StorageCredentialState) StorageCredentialState {
 	projected := StorageCredentialState{
@@ -386,9 +398,8 @@ func (h *StorageCredentialHandler) Test(ctx context.Context, desired StorageCred
 	}
 
 	result := dsc.TestResult[StorageCredentialState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	normalized := normalizeStorageCredentialDesired(&desired, &actual)
@@ -420,6 +431,20 @@ func (h *StorageCredentialHandler) Delete(ctx context.Context, in StorageCredent
 		Force:   new(true),
 	})
 	return err
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the storage
+// credential.
+func (h *StorageCredentialHandler) DeleteWhatIf(ctx context.Context, in StorageCredentialState) ([]string, error) {
+	if err := requireFields(field{"name", in.Name}); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "StorageCredential", "name="+in.Name), nil
 }
 
 func (h *StorageCredentialHandler) Export(ctx context.Context, _ StorageCredentialState) ([]StorageCredentialState, error) {

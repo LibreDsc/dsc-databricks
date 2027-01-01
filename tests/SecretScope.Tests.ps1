@@ -49,6 +49,7 @@ Describe 'Databricks SecretScope Resource' -Tag 'Databricks', 'SecretScope' -Ski
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -120,6 +121,18 @@ Describe 'Databricks SecretScope Resource' -Tag 'Databricks', 'SecretScope' -Ski
             $result.inDesiredState | Should -Be $false
             $result.differingProperties | Should -Contain '_exist'
         }
+
+        It 'should report in desired state when an absent scope is declared absent' {
+            $inputJson = @{
+                scope  = New-TestScopeName
+                _exist = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/SecretScope --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' {
@@ -161,6 +174,17 @@ Describe 'Databricks SecretScope Resource' -Tag 'Databricks', 'SecretScope' -Ski
             $LASTEXITCODE | Should -Be 0
             $result.results[0].result.afterState._exist | Should -Be $true
             $result.results[0].result.afterState.scope | Should -Be $script:testScopeName
+        }
+
+        It 'should predict deleting the existing scope without deleting it' {
+            $inputJson = @{ scope = $script:testScopeName } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/SecretScope --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result._metadata.whatIf | Should -HaveCount 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testScopeName))
+
+            $get = dsc resource get -r LibreDsc.Databricks/SecretScope --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -20,13 +21,23 @@ type ServicePrincipalState struct {
 	Active        bool               `json:"active" dsc:"optional" description:"If this service principal is active."`
 }
 
+// ExportName names an exported service principal after its display name.
+// Display names are not unique; the application ID and the ID are the
+// fallbacks for a service principal without one.
+func (s ServicePrincipalState) ExportName() string {
+	return cmp.Or(s.DisplayName, s.ApplicationID, s.ID)
+}
+
 func servicePrincipalConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/ServicePrincipal",
-		Version:     "0.1.0",
-		Description: "Manage Databricks service principals",
-		Tags:        []string{"databricks", "serviceprincipal", "iam", "workspace"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/ServicePrincipal",
+		Version:      resourceVersion(),
+		Description:  "Manage Databricks service principals",
+		Tags:         []string{"databricks", "serviceprincipal", "iam", "workspace"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks service principals.",
 			AllowAdditionalProperties: true,
@@ -65,8 +76,11 @@ func (h *ServicePrincipalHandler) Get(ctx context.Context, in ServicePrincipalSt
 		logDebugf(MsgLookup, "ServicePrincipal", "id="+in.ID)
 		sp, err := w.GetServicePrincipal(ctx, scim.GetServicePrincipalRequest{Id: new(in.ID)})
 		if err != nil {
-			logInfof(MsgNotFound, "ServicePrincipal", "id="+in.ID)
-			return dsc.NotFound(ServicePrincipalState{ID: in.ID, DisplayName: in.DisplayName}, "ServicePrincipal", "id="+in.ID)
+			if isNotFound(err) {
+				logInfof(MsgNotFound, "ServicePrincipal", "id="+in.ID)
+				return dsc.NotFound(ServicePrincipalState{ID: in.ID, DisplayName: in.DisplayName}, "ServicePrincipal", "id="+in.ID)
+			}
+			return in, fmt.Errorf("failed to get service principal: %w", err)
 		}
 		return spToState(sp), nil
 	}
@@ -75,7 +89,11 @@ func (h *ServicePrincipalHandler) Get(ctx context.Context, in ServicePrincipalSt
 	sp, err := firstOf(w.ListServicePrincipalsIter(ctx, scim.ListServicePrincipalsRequest{
 		Filter: scimFilterEq("displayName", in.DisplayName),
 	}))
-	if err != nil || sp == nil {
+	if err != nil {
+		// A failed lookup says nothing about whether the service principal exists.
+		return in, fmt.Errorf("failed to list service principals: %w", err)
+	}
+	if sp == nil {
 		logInfof(MsgNotFound, "ServicePrincipal", "display_name="+in.DisplayName)
 		return dsc.NotFound(ServicePrincipalState{DisplayName: in.DisplayName}, "ServicePrincipal", "display_name="+in.DisplayName)
 	}
@@ -218,9 +236,9 @@ func (h *ServicePrincipalHandler) Test(ctx context.Context, desired ServicePrinc
 	}
 
 	result := dsc.TestResult[ServicePrincipalState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	// CompareStates skips canonical properties; settle existence first.
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	result.DifferingProperties = dsc.CompareStates(desired, actual)
@@ -237,21 +255,47 @@ func (h *ServicePrincipalHandler) Delete(ctx context.Context, in ServicePrincipa
 		return err
 	}
 
-	if in.ID != "" {
-		logDebugf(MsgDelete, "ServicePrincipal", "id="+in.ID)
-		return w.DeleteServicePrincipal(ctx, scim.DeleteServicePrincipalRequest{Id: new(in.ID)})
+	id, key := in.ID, "id="+in.ID
+	if id == "" {
+		key = "display_name=" + in.DisplayName
+		sp, err := firstOf(w.ListServicePrincipalsIter(ctx, scim.ListServicePrincipalsRequest{
+			Filter: scimFilterEq("displayName", in.DisplayName),
+		}))
+		if err != nil {
+			return fmt.Errorf("failed to list service principals: %w", err)
+		}
+		if sp == nil {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "ServicePrincipal", key)
+			return nil
+		}
+		id = deref(sp.Id)
 	}
 
-	logDebugf(MsgDelete, "ServicePrincipal", "display_name="+in.DisplayName)
-	sp, err := firstOf(w.ListServicePrincipalsIter(ctx, scim.ListServicePrincipalsRequest{
-		Filter: scimFilterEq("displayName", in.DisplayName),
-	}))
-	if err != nil || sp == nil {
-		// Already absent — deleting a missing instance succeeds.
-		logInfof(MsgNotFound, "ServicePrincipal", "display_name="+in.DisplayName)
-		return nil
+	logDebugf(MsgDelete, "ServicePrincipal", key)
+	if err := w.DeleteServicePrincipal(ctx, scim.DeleteServicePrincipalRequest{Id: new(id)}); err != nil {
+		if isNotFound(err) {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "ServicePrincipal", key)
+			return nil
+		}
+		return fmt.Errorf("failed to delete service principal: %w", err)
 	}
-	return w.DeleteServicePrincipal(ctx, scim.DeleteServicePrincipalRequest{Id: sp.Id})
+	return nil
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the service
+// principal.
+func (h *ServicePrincipalHandler) DeleteWhatIf(ctx context.Context, in ServicePrincipalState) ([]string, error) {
+	if err := requireAtLeastOne("id or display_name", in.ID, in.DisplayName); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "ServicePrincipal", identityKey("display_name", current.DisplayName, current.ID)), nil
 }
 
 func (h *ServicePrincipalHandler) Export(ctx context.Context, _ ServicePrincipalState) ([]ServicePrincipalState, error) {

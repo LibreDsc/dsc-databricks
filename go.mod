@@ -3,13 +3,17 @@ module github.com/LibreDsc/dsc-databricks
 go 1.26.0
 
 require (
-	github.com/LibreDsc/dsc-go-rdk v0.2.0
+	github.com/LibreDsc/dsc-go-rdk v0.3.0
 	github.com/databricks/sdk-go/accessmanagement v0.14.0
-	github.com/databricks/sdk-go/auth v0.6.0
+	github.com/databricks/sdk-go/auth v0.8.0
 	github.com/databricks/sdk-go/clusterpolicies v0.16.0
 	github.com/databricks/sdk-go/clusters v0.15.0
-	github.com/databricks/sdk-go/core v0.5.0
-	github.com/databricks/sdk-go/options v0.7.0
+	github.com/databricks/sdk-go/core v0.7.0
+	github.com/databricks/sdk-go/gitcredentials v0.13.0
+	github.com/databricks/sdk-go/globalinitscripts v0.13.0
+	github.com/databricks/sdk-go/instancepools v0.16.0
+	github.com/databricks/sdk-go/notificationdestinations v0.14.0
+	github.com/databricks/sdk-go/options v0.9.0
 	github.com/databricks/sdk-go/repos v0.12.0
 	github.com/databricks/sdk-go/scim v0.11.0
 	github.com/databricks/sdk-go/secrets v0.12.0
@@ -21,6 +25,7 @@ require (
 	github.com/databricks/sdk-go/uc/grants v0.11.0
 	github.com/databricks/sdk-go/uc/schemas v0.12.0
 	github.com/databricks/sdk-go/uc/volumes v0.12.0
+	github.com/databricks/sdk-go/uc/workspacebindings v0.13.0
 	github.com/databricks/sdk-go/warehouses v0.17.0
 	github.com/databricks/sdk-go/workspacefiles v0.10.0
 	golang.org/x/text v0.34.0

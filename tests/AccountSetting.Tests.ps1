@@ -65,6 +65,7 @@ Describe 'Databricks AccountSetting Resource' -Tag 'Databricks', 'AccountSetting
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -101,6 +102,12 @@ Describe 'Databricks AccountSetting Resource' -Tag 'Databricks', 'AccountSetting
         It 'should reject an unsupported setting_name' {
             $inputJson = @{ setting_name = 'dsc_not_an_account_setting' } | ConvertTo-Json -Compress
             dsc resource get -r LibreDsc.Databricks/AccountSetting --input $inputJson 2>$null | Out-Null
+            $LASTEXITCODE | Should -Not -Be 0
+        }
+
+        It 'should reject an unsupported setting_name for a delete what-if' {
+            $inputJson = @{ setting_name = 'dsc_not_an_account_setting' } | ConvertTo-Json -Compress
+            dsc resource delete -r LibreDsc.Databricks/AccountSetting --input $inputJson --what-if 2>$null | Out-Null
             $LASTEXITCODE | Should -Not -Be 0
         }
     }
@@ -206,6 +213,16 @@ Describe 'Databricks AccountSetting Resource' -Tag 'Databricks', 'AccountSetting
         }
 
         It 'should not have changed the real value' {
+            Get-AccountSettingValue -SettingName $script:booleanSetting | Should -Be $script:whatIfOriginalValue
+        }
+
+        It 'should predict no change for a delete, which is a no-op for settings' {
+            # A setting cannot be removed, so the what-if of a delete reports nothing to do.
+            $inputJson = @{ setting_name = $script:booleanSetting } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/AccountSetting --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result._metadata | Should -BeNullOrEmpty
+
             Get-AccountSettingValue -SettingName $script:booleanSetting | Should -Be $script:whatIfOriginalValue
         }
     }

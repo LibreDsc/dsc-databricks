@@ -56,6 +56,7 @@ Describe 'Databricks Secret Resource' -Tag 'Databricks', 'Secret' -Skip:(!$scrip
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -157,6 +158,19 @@ Describe 'Databricks Secret Resource' -Tag 'Databricks', 'Secret' -Skip:(!$scrip
             $result.inDesiredState | Should -Be $false
             $result.differingProperties | Should -Contain '_exist'
         }
+
+        It 'should report in desired state when an absent secret is declared absent' {
+            $inputJson = @{
+                scope  = $script:testScopeName
+                key    = "dsc-absent-secret-$([guid]::NewGuid().ToString('N').Substring(0,8))"
+                _exist = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/Secret --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' {
@@ -187,6 +201,17 @@ Describe 'Databricks Secret Resource' -Tag 'Databricks', 'Secret' -Skip:(!$scrip
             $inputJson = @{ scope = $script:testScopeName; key = $script:whatIfSecretKey } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Secret --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict deleting the existing secret without deleting it' {
+            $inputJson = @{ scope = $script:testScopeName; key = $script:testSecretKey } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Secret --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result._metadata.whatIf | Should -HaveCount 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testSecretKey))
+
+            $get = dsc resource get -r LibreDsc.Databricks/Secret --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

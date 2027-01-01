@@ -54,6 +54,7 @@ Describe 'Databricks Repo Resource' -Tag 'Databricks', 'Repo' -Skip:(!$script:da
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -146,6 +147,21 @@ Describe 'Databricks Repo Resource' -Tag 'Databricks', 'Repo' -Skip:(!$script:da
         }
     }
 
+    Context 'Test Operation' -Tag 'Test' {
+        It 'should report in desired state when an absent repo is declared absent' {
+            $parent = Get-DatabricksRepoParent
+            $inputJson = @{
+                path   = "$parent/dsc-absent-repo-$([guid]::NewGuid().ToString('N').Substring(0,8))"
+                _exist = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/Repo --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
+    }
+
     Context 'Export Operation' -Tag 'Export' {
         It 'should export repos including the test repo' {
             $result = dsc resource export -r LibreDsc.Databricks/Repo | ConvertFrom-Json
@@ -176,6 +192,17 @@ Describe 'Databricks Repo Resource' -Tag 'Databricks', 'Repo' -Skip:(!$script:da
             $inputJson = @{ path = $script:testRepoPath } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Repo --input $inputJson | ConvertFrom-Json
             $get.actualState.branch | Should -Be $script:whatIfCurrentBranch
+        }
+
+        It 'should predict deleting the existing repo without deleting it' {
+            $inputJson = @{ path = $script:testRepoPath } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Repo --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result._metadata.whatIf | Should -HaveCount 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testRepoPath))
+
+            $get = dsc resource get -r LibreDsc.Databricks/Repo --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

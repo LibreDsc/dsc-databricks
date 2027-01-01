@@ -22,7 +22,7 @@ type SqlWarehousePermissionState struct {
 	UserName             string `json:"user_name,omitempty" description:"The name of the user to which the permission applies."`
 	GroupName            string `json:"group_name,omitempty" description:"The name of the group to which the permission applies."`
 	ServicePrincipalName string `json:"service_principal_name,omitempty" description:"The application ID of the service principal to which the permission applies."`
-	PermissionLevel      string `json:"permission_level,omitempty" description:"The permission level: CAN_MANAGE, CAN_MONITOR, CAN_USE, CAN_VIEW, or IS_OWNER." enum:"CAN_MANAGE,CAN_MONITOR,CAN_USE,CAN_VIEW,IS_OWNER"`
+	PermissionLevel      string `json:"permission_level,omitempty" description:"The permission level: CAN_MANAGE, CAN_MONITOR, CAN_USE, CAN_VIEW, or IS_OWNER." enum:"CAN_MANAGE,CAN_MONITOR,CAN_USE,CAN_VIEW,IS_OWNER" dsc:"openEnum"`
 }
 
 // principal returns the principal the permission entry applies to.
@@ -34,13 +34,37 @@ func (s *SqlWarehousePermissionState) principalKey() (string, string) {
 	return s.principal().key()
 }
 
+// ExportName names an exported permission entry after the warehouse (its
+// name, or its warehouse_id when the name is not known) and the principal.
+func (s SqlWarehousePermissionState) ExportName() string {
+	warehouse := s.WarehouseName
+	if warehouse == "" {
+		warehouse = s.WarehouseID
+	}
+	return joinNonEmpty(" ", warehouse, s.principal().name())
+}
+
+// warehousePermissionKey identifies a permission entry in messages: the
+// principal and the warehouse, by id when it is known and by name otherwise.
+func warehousePermissionKey(s *SqlWarehousePermissionState) string {
+	principalType, principalName := s.principalKey()
+	if s.WarehouseID != "" {
+		return principalType + "=" + principalName + " warehouse_id=" + s.WarehouseID
+	}
+	return principalType + "=" + principalName + " warehouse_name=" + s.WarehouseName
+}
+
 func sqlWarehousePermissionConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/SqlWarehousePermission",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage Databricks SQL warehouse permissions.",
 		Tags:        []string{"databricks", "sqlwarehouse", "permissions", "sql"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		ExitCodes:   databricksExitCodes(),
+		// Export walks every warehouse and ignores its filter argument, so the
+		// engine filters the results.
+		ExportFilter: dsc.ExportFilterEngine,
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks SQL warehouse permissions.",
 			AllowAdditionalProperties: true,
@@ -96,8 +120,10 @@ func newWarehousePermissionClients(ctx context.Context) (*warehousePermissionCli
 	return &warehousePermissionClients{warehouses: w, acl: acl}, nil
 }
 
-func (c *warehousePermissionClients) getPermissions(ctx context.Context, warehouseID string) (*accessmanagement.PermissionsResponse, error) {
-	return getObjectPermissions(ctx, c.acl, warehousePermissionObjectType, warehouseID)
+// readPermissions reads the access control list of a warehouse. found is
+// false when the warehouse does not exist; see readObjectPermissions.
+func (c *warehousePermissionClients) readPermissions(ctx context.Context, warehouseID string) (perms *accessmanagement.PermissionsResponse, found bool, err error) {
+	return readObjectPermissions(ctx, c.acl, warehousePermissionObjectType, warehouseID)
 }
 
 func (h *SqlWarehousePermissionHandler) Get(ctx context.Context, in SqlWarehousePermissionState) (SqlWarehousePermissionState, error) {
@@ -126,7 +152,11 @@ func (h *SqlWarehousePermissionHandler) Get(ctx context.Context, in SqlWarehouse
 	if warehouseID == "" {
 		logDebugf(MsgLookup, "SqlWarehousePermission", "warehouse_name="+warehouseName)
 		info, err := findWarehouseByName(ctx, c.warehouses, warehouseName)
-		if err != nil || info == nil {
+		if err != nil {
+			// A failed listing or an ambiguous name is an error, not absence.
+			return in, fmt.Errorf("failed to look up SQL warehouse by name=%s: %w", warehouseName, err)
+		}
+		if info == nil {
 			logInfof(MsgNotFound, "SqlWarehousePermission", "warehouse_name="+warehouseName)
 			return dsc.NotFound(notFoundState(), "SqlWarehousePermission", "warehouse_name="+warehouseName)
 		}
@@ -137,8 +167,12 @@ func (h *SqlWarehousePermissionHandler) Get(ctx context.Context, in SqlWarehouse
 	principalType, principalName := in.principalKey()
 	logDebugf(MsgLookup, "SqlWarehousePermission", principalType+"="+principalName+" warehouse_id="+warehouseID)
 
-	perms, err := c.getPermissions(ctx, warehouseID)
+	perms, found, err := c.readPermissions(ctx, warehouseID)
 	if err != nil {
+		return in, err
+	}
+	if !found {
+		// The warehouse itself does not exist, so nobody holds a permission on it.
 		logInfof(MsgNotFound, "SqlWarehousePermission", "warehouse_id="+warehouseID)
 		return dsc.NotFound(notFoundState(), "SqlWarehousePermission", "warehouse_id="+warehouseID)
 	}
@@ -272,25 +306,42 @@ func (h *SqlWarehousePermissionHandler) Delete(ctx context.Context, in SqlWareho
 	// Resolve warehouse ID.
 	warehouseID := in.WarehouseID
 	if warehouseID == "" {
-		info, lookupErr := findWarehouseByName(ctx, c.warehouses, in.WarehouseName)
-		if lookupErr != nil || info == nil {
-			return nil // Warehouse not found — nothing to delete.
+		info, err := findWarehouseByName(ctx, c.warehouses, in.WarehouseName)
+		if err != nil {
+			return fmt.Errorf("failed to look up SQL warehouse by name=%s: %w", in.WarehouseName, err)
+		}
+		if info == nil {
+			// Warehouse not found — nothing to delete.
+			logInfof(MsgNotFound, "SqlWarehousePermission", "warehouse_name="+in.WarehouseName)
+			return nil
 		}
 		warehouseID = deref(info.Id)
 	}
 
 	principalType, principalName := in.principalKey()
-	logDebugf(MsgDelete, "SqlWarehousePermission", principalType+"="+principalName+" warehouse_id="+warehouseID)
 
 	// GET current permissions so we can rebuild the list without the target entry.
-	perms, err := c.getPermissions(ctx, warehouseID)
+	perms, found, err := c.readPermissions(ctx, warehouseID)
 	if err != nil {
-		return nil // Cannot read permissions — nothing to delete.
+		return err
+	}
+	if !found {
+		// The warehouse is gone, and its permissions with it.
+		logInfof(MsgNotFound, "SqlWarehousePermission", "warehouse_id="+warehouseID)
+		return nil
 	}
 
 	// Build a new ACL list containing all direct permissions except the one
 	// being removed; inherited-only entries are skipped.
-	filtered, _ := accessControlListWithout(perms.AccessControlList, in.principal())
+	filtered, removed := accessControlListWithout(perms.AccessControlList, in.principal())
+	if !removed {
+		// The principal holds no direct permission — deleting a missing
+		// instance succeeds, and the list is not rewritten for nothing.
+		logInfof(MsgNotFound, "SqlWarehousePermission", principalType+"="+principalName+" warehouse_id="+warehouseID)
+		return nil
+	}
+
+	logDebugf(MsgDelete, "SqlWarehousePermission", principalType+"="+principalName+" warehouse_id="+warehouseID)
 
 	// PUT (SetObjectPermissions) replaces all direct permissions with the filtered list.
 	_, err = c.acl.SetObjectPermissions(ctx, accessmanagement.SetObjectPermissionsRequest{
@@ -299,6 +350,21 @@ func (h *SqlWarehousePermissionHandler) Delete(ctx context.Context, in SqlWareho
 		AccessControlList: filtered,
 	})
 	return err
+}
+
+// DeleteWhatIf predicts what Delete would do without rewriting the
+// permissions of the warehouse. Get finds the entry exactly when Delete would
+// remove it: the principal holds a direct permission on the warehouse.
+func (h *SqlWarehousePermissionHandler) DeleteWhatIf(ctx context.Context, in SqlWarehousePermissionState) ([]string, error) {
+	if err := validateWarehousePermissionIdentity(&in); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "SqlWarehousePermission", warehousePermissionKey(&current)), nil
 }
 
 func (h *SqlWarehousePermissionHandler) Export(ctx context.Context, _ SqlWarehousePermissionState) ([]SqlWarehousePermissionState, error) {
@@ -310,15 +376,21 @@ func (h *SqlWarehousePermissionHandler) Export(ctx context.Context, _ SqlWarehou
 	logDebugf(MsgListAll, "SqlWarehousePermission")
 	list, err := collectAll(c.warehouses.ListWarehousesIter(ctx, warehouses.ListWarehousesRequest{}))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to list SQL warehouses: %w", err)
 	}
 
 	var all []SqlWarehousePermissionState
 	for _, wh := range list {
 		warehouseID := deref(wh.Id)
-		perms, err := c.getPermissions(ctx, warehouseID)
+		perms, found, err := c.readPermissions(ctx, warehouseID)
 		if err != nil {
+			// One warehouse whose permissions cannot be read does not sink
+			// the export of the others.
+			logWarnf(MsgExportSkipped, "SqlWarehousePermission", "warehouse_id="+warehouseID, err.Error())
 			continue
+		}
+		if !found {
+			continue // Deleted since the listing.
 		}
 		for _, entry := range perms.AccessControlList {
 			level := directWarehousePermissionLevel(entry)

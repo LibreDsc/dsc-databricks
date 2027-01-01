@@ -28,7 +28,7 @@ Type: `LibreDsc.Databricks/ClusterPolicy`
 | `policy_family_id`                   | string  | No       | ID of a policy family to inherit from. Cannot be combined with `definition`.              |
 | `policy_family_definition_overrides` | string  | No       | JSON document customizing the inherited policy family definition.                         |
 | `max_clusters_per_user`              | integer | No       | Maximum active clusters per user under this policy. Omit for no limit.                    |
-| `policy_id`                          | string  | No       | Canonical identifier of the policy. Computed on create. Read-only.                        |
+| `policy_id`                          | string  | No       | Identifier of the policy. Computed on create. Usable instead of `name` for lookup.        |
 | `_exist`                             | boolean | No       | Whether the instance should exist. Default: `true`.                                       |
 
 `definition` is a JSON *string*, not a nested object, so it must be escaped
@@ -41,9 +41,22 @@ definition, or inherit a family and adjust it with
 
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
+
+A policy is reported as absent only when Databricks says it does not exist.
+Any other failure to read it, such as missing permission, is an error.
+
+`deleteWhatIf` predicts a delete without performing it: run
+`dsc resource delete --what-if`, or `dsc config set --what-if` with
+`_exist: false`. It reports that the policy would be removed, and nothing
+when the policy does not exist.
+
+`export` returns every policy except the built-in ones. Each exported
+instance is named after the policy `name`. Input for `export` filters the
+result on DSC 3.3 or later: DSC compares it with each policy, ignoring case
+and with `*` as a wildcard.
 
 ## Example
 

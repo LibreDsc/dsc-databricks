@@ -2,13 +2,14 @@ package resources
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/databricks/sdk-go/accessmanagement/v1"
 )
 
 // Helpers shared by the resources that manage one principal's permission on
 // one workspace object through the generic permissions API
-// (/api/2.0/permissions/{type}/{id}): SqlWarehousePermission and
+// (/api/2.0/permissions/{type}/{id}): Permission, SqlWarehousePermission and
 // ClusterPolicyPermission.
 
 // permissionPrincipal names the principal a permission entry applies to. At
@@ -33,6 +34,13 @@ func (p permissionPrincipal) key() (string, string) {
 		return "service_principal_name", p.ServicePrincipalName
 	}
 	return "", ""
+}
+
+// name returns the name of the principal, or an empty string when no
+// principal is set.
+func (p permissionPrincipal) name() string {
+	_, name := p.key()
+	return name
 }
 
 // validate returns an invalid-input error when no principal is set.
@@ -126,6 +134,23 @@ func accessControlListWithout(entries []accessmanagement.AccessControlResponse, 
 		kept = append(kept, entryPrincipal(entry).accessControlRequest(level))
 	}
 	return kept, removed
+}
+
+// readObjectPermissions reads the access control list of one workspace
+// object for Get, Delete and Export. found is false when the API says the
+// object does not exist: an object that is not there carries no permission.
+// Every other failure is returned as an error — the caller may not read the
+// access control list, or the request did not get through — because it says
+// nothing about the permissions on the object.
+func readObjectPermissions(ctx context.Context, acl *accessmanagement.Client, objectType, objectID string) (perms *accessmanagement.PermissionsResponse, found bool, err error) {
+	perms, err = getObjectPermissions(ctx, acl, objectType, objectID)
+	if err != nil {
+		if isNotFound(err) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("failed to read permissions by object_type=%s object_id=%s: %w", objectType, objectID, err)
+	}
+	return perms, true, nil
 }
 
 // getObjectPermissions reads the access control list of one workspace object.

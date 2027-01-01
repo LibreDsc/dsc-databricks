@@ -1,8 +1,11 @@
 package resources
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
+	dsc "github.com/LibreDsc/dsc-go-rdk"
 	"github.com/databricks/sdk-go/warehouses/v1"
 )
 
@@ -123,5 +126,87 @@ func TestEndpointInfoToState(t *testing.T) {
 	}
 	if state.Exist == nil || !*state.Exist {
 		t.Errorf("_exist must be explicitly true on found instances")
+	}
+}
+
+// Both the state and a pointer to it name exported instances.
+var (
+	_ dsc.ExportNamer = SqlWarehouseState{}
+	_ dsc.ExportNamer = &SqlWarehouseState{}
+)
+
+func TestSqlWarehouseExportName(t *testing.T) {
+	tests := []struct {
+		name  string
+		want  string
+		state SqlWarehouseState
+	}{
+		{name: "name wins over id", state: SqlWarehouseState{ID: "1234567890abcdef", Name: "reporting"}, want: "reporting"},
+		{name: "id when the warehouse has no name", state: SqlWarehouseState{ID: "1234567890abcdef"}, want: "1234567890abcdef"},
+		{name: "empty state", state: SqlWarehouseState{}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.state.ExportName(); got != tt.want {
+				t.Errorf("ExportName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSqlWarehouseDeleteKeys(t *testing.T) {
+	deleteTests := []struct {
+		name      string
+		want      string
+		state     SqlWarehouseState
+		wantStops bool
+	}{
+		{name: "running warehouse is stopped first", state: SqlWarehouseState{ID: "w1", State: "RUNNING"}, wantStops: true, want: "id=w1 (stop, then delete)"},
+		{name: "starting warehouse is stopped first", state: SqlWarehouseState{ID: "w1", State: "STARTING"}, wantStops: true, want: "id=w1 (stop, then delete)"},
+		{name: "stopping warehouse is waited for", state: SqlWarehouseState{ID: "w1", State: "STOPPING"}, wantStops: true, want: "id=w1 (stop, then delete)"},
+		{name: "stopped warehouse is only deleted", state: SqlWarehouseState{ID: "w1", State: "STOPPED"}, want: "id=w1"},
+		{name: "unknown state is only deleted", state: SqlWarehouseState{ID: "w1"}, want: "id=w1"},
+	}
+	for _, tt := range deleteTests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sqlWarehouseStopsBeforeDelete(tt.state.State); got != tt.wantStops {
+				t.Errorf("sqlWarehouseStopsBeforeDelete(%q) = %v, want %v", tt.state.State, got, tt.wantStops)
+			}
+			if got := sqlWarehouseDeleteKey(&tt.state); got != tt.want {
+				t.Errorf("sqlWarehouseDeleteKey() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	inputTests := []struct {
+		name  string
+		want  string
+		state SqlWarehouseState
+	}{
+		{name: "id wins over name", state: SqlWarehouseState{ID: "w1", Name: "reporting"}, want: "id=w1"},
+		{name: "name when there is no id", state: SqlWarehouseState{Name: "reporting"}, want: "name=reporting"},
+	}
+	for _, tt := range inputTests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sqlWarehouseInputKey(&tt.state); got != tt.want {
+				t.Errorf("sqlWarehouseInputKey() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The validation runs before any client is created, so these cases never
+// reach a workspace.
+func TestSqlWarehouseDeleteWhatIfValidation(t *testing.T) {
+	messages, err := (&SqlWarehouseHandler{}).DeleteWhatIf(t.Context(), SqlWarehouseState{ClusterSize: "2X-Small"})
+	if messages != nil {
+		t.Errorf("messages = %v, want none for invalid input", messages)
+	}
+	var exitErr *dsc.ExitCodeError
+	if !errors.As(err, &exitErr) || exitErr.Code != dsc.ExitInvalidInput {
+		t.Fatalf("error = %v, want invalid-input exit code", err)
+	}
+	if !strings.Contains(err.Error(), "id or name") {
+		t.Errorf("error = %q, want it to name the identifying properties", err)
 	}
 }

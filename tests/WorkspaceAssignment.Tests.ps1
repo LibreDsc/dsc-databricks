@@ -97,6 +97,7 @@ Describe 'Databricks WorkspaceAssignment Resource' -Tag 'Databricks', 'Workspace
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -318,6 +319,20 @@ Describe 'Databricks WorkspaceAssignment Resource' -Tag 'Databricks', 'Workspace
             $result.inDesiredState | Should -Be $false
             $result.actualState._exist | Should -Be $false
         }
+
+        It 'should report inDesiredState=true for an assignment that is absent and declared with _exist=false' {
+            $inputJson = @{
+                workspace_id = $script:workspaceId
+                group_name   = $script:spareGroupName
+                _exist       = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/WorkspaceAssignment --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState._exist | Should -Be $false
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'WhatIf Operation' -Tag 'WhatIf' -Skip:(!$script:assignmentAvailable) {
@@ -370,6 +385,20 @@ Describe 'Databricks WorkspaceAssignment Resource' -Tag 'Databricks', 'Workspace
             $get.actualState._exist | Should -Be $true
             $get.actualState.permissions | Should -Contain 'ADMIN'
         }
+
+        It 'should predict the delete of the assignment without deleting it' {
+            $inputJson = @{
+                workspace_id = $script:workspaceId
+                group_name   = $script:testGroupName
+            } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/WorkspaceAssignment --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            [string]$result._metadata.whatIf | Should -Match ([regex]::Escape($script:testGroupName))
+
+            $get = dsc resource get -r LibreDsc.Databricks/WorkspaceAssignment --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' -Skip:(!$script:assignmentAvailable) {
@@ -390,6 +419,18 @@ Describe 'Databricks WorkspaceAssignment Resource' -Tag 'Databricks', 'Workspace
             $found.properties.workspace_id | Should -Be $script:workspaceId
             $found.properties.group_name | Should -Be $script:testGroupName
             $found.properties.permissions | Should -Contain 'ADMIN'
+            $found.name | Should -Be "$($script:workspaceId)/$($script:testGroupName)"
+        }
+
+        It 'should narrow the export to the principal named in the filter' {
+            $filterJson = @{
+                workspace_id = $script:workspaceId
+                group_name   = $script:testGroupName
+            } | ConvertTo-Json -Compress
+            $result = dsc resource export -r LibreDsc.Databricks/WorkspaceAssignment --input $filterJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result.resources).Count | Should -Be 1
+            $result.resources[0].properties.principal_id | Should -Be $script:testGroupId
         }
 
         It 'should export nothing without a workspace_id filter' {

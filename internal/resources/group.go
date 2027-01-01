@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -19,13 +20,21 @@ type GroupState struct {
 	Roles        []UserComplexValue `json:"roles,omitempty" description:"Corresponds to AWS instance profile/ARN role."`
 }
 
+// ExportName names an exported group after its display name.
+func (g GroupState) ExportName() string {
+	return cmp.Or(g.DisplayName, g.ID)
+}
+
 func groupConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/Group",
-		Version:     "0.1.0",
-		Description: "Manage Databricks groups",
-		Tags:        []string{"databricks", "group", "iam", "workspace"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/Group",
+		Version:      resourceVersion(),
+		Description:  "Manage Databricks groups",
+		Tags:         []string{"databricks", "group", "iam", "workspace"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks groups.",
 			AllowAdditionalProperties: true,
@@ -50,17 +59,18 @@ func groupToState(g *scim.Group) GroupState {
 }
 
 // findGroupByDisplayName returns the first group with the given display name,
-// or nil when none exists.
-func findGroupByDisplayName(ctx context.Context, w *scim.Client, displayName string) *scim.Group {
+// or nil when none exists. A failed listing is returned as an error: it says
+// nothing about whether the group exists.
+func findGroupByDisplayName(ctx context.Context, w *scim.Client, displayName string) (*scim.Group, error) {
 	for g, err := range w.ListGroupsIter(ctx, scim.ListGroupsRequest{}) {
 		if err != nil {
-			return nil
+			return nil, err
 		}
 		if deref(g.DisplayName) == displayName {
-			return g
+			return g, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func (h *GroupHandler) Get(ctx context.Context, in GroupState) (GroupState, error) {
@@ -77,18 +87,30 @@ func (h *GroupHandler) Get(ctx context.Context, in GroupState) (GroupState, erro
 		logDebugf(MsgLookup, "Group", "id="+in.ID)
 		g, err := w.GetGroup(ctx, scim.GetGroupRequest{Id: new(in.ID)})
 		if err != nil {
-			logInfof(MsgNotFound, "Group", "id="+in.ID)
-			return dsc.NotFound(GroupState{ID: in.ID, DisplayName: in.DisplayName}, "Group", "id="+in.ID)
+			if isNotFound(err) {
+				logInfof(MsgNotFound, "Group", "id="+in.ID)
+				return dsc.NotFound(GroupState{ID: in.ID, DisplayName: in.DisplayName}, "Group", "id="+in.ID)
+			}
+			return in, fmt.Errorf("failed to get group: %w", err)
 		}
 		return groupToState(g), nil
 	}
 
 	logDebugf(MsgLookup, "Group", "display_name="+in.DisplayName)
-	if g := findGroupByDisplayName(ctx, w, in.DisplayName); g != nil {
+	g, err := findGroupByDisplayName(ctx, w, in.DisplayName)
+	if err != nil {
+		return in, fmt.Errorf("failed to list groups: %w", err)
+	}
+	if g != nil {
 		// The list response omits members; fetch the full representation.
-		if full, err := w.GetGroup(ctx, scim.GetGroupRequest{Id: g.Id}); err == nil {
+		full, err := w.GetGroup(ctx, scim.GetGroupRequest{Id: g.Id})
+		if err == nil {
 			return groupToState(full), nil
 		}
+		if !isNotFound(err) {
+			return in, fmt.Errorf("failed to get group: %w", err)
+		}
+		// Deleted between the listing and the read: report it as missing.
 	}
 	logInfof(MsgNotFound, "Group", "display_name="+in.DisplayName)
 	return dsc.NotFound(GroupState{DisplayName: in.DisplayName}, "Group", "display_name="+in.DisplayName)
@@ -233,9 +255,9 @@ func (h *GroupHandler) Test(ctx context.Context, desired GroupState) (dsc.TestRe
 	}
 
 	result := dsc.TestResult[GroupState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	// CompareStates skips canonical properties; settle existence first.
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	result.DifferingProperties = dsc.CompareStates(desired, actual)
@@ -252,18 +274,44 @@ func (h *GroupHandler) Delete(ctx context.Context, in GroupState) error {
 		return err
 	}
 
-	if in.ID != "" {
-		logDebugf(MsgDelete, "Group", "id="+in.ID)
-		return w.DeleteGroup(ctx, scim.DeleteGroupRequest{Id: new(in.ID)})
+	id, key := in.ID, "id="+in.ID
+	if id == "" {
+		key = "display_name=" + in.DisplayName
+		g, err := findGroupByDisplayName(ctx, w, in.DisplayName)
+		if err != nil {
+			return fmt.Errorf("failed to list groups: %w", err)
+		}
+		if g == nil {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "Group", key)
+			return nil
+		}
+		id = deref(g.Id)
 	}
 
-	logDebugf(MsgDelete, "Group", "display_name="+in.DisplayName)
-	if g := findGroupByDisplayName(ctx, w, in.DisplayName); g != nil {
-		return w.DeleteGroup(ctx, scim.DeleteGroupRequest{Id: g.Id})
+	logDebugf(MsgDelete, "Group", key)
+	if err := w.DeleteGroup(ctx, scim.DeleteGroupRequest{Id: new(id)}); err != nil {
+		if isNotFound(err) {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "Group", key)
+			return nil
+		}
+		return fmt.Errorf("failed to delete group: %w", err)
 	}
-	// Already absent — deleting a missing instance succeeds.
-	logInfof(MsgNotFound, "Group", "display_name="+in.DisplayName)
 	return nil
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the group.
+func (h *GroupHandler) DeleteWhatIf(ctx context.Context, in GroupState) ([]string, error) {
+	if err := requireAtLeastOne("id or display_name", in.ID, in.DisplayName); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "Group", identityKey("display_name", current.DisplayName, current.ID)), nil
 }
 
 func (h *GroupHandler) Export(ctx context.Context, _ GroupState) ([]GroupState, error) {

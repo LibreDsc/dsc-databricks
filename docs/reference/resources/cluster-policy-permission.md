@@ -43,18 +43,32 @@ principal with `_exist: false`, and `export` leaves it out.
 
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. `set` applies
 the permission for the named principal only and leaves other principals'
 permissions on the policy alone; `delete` removes that principal's entry.
 
+`get` reports `_exist: false` for a policy that does not exist. When the
+permissions of an existing policy cannot be read, for example because you
+may not manage the policy, `get` fails instead.
+
 `export` covers every policy in the workspace, the built-in ones included.
+It skips a policy whose permissions cannot be read and writes a warning.
+Each exported instance is named after the policy and the principal, as in
+`pinned-runtime data-engineers`. Input for `export` filters the result on
+DSC 3.3 or later: DSC compares it with each entry, ignoring case and with
+`*` as a wildcard.
 
 `setWhatIf` predicts the permission for a `policy_name` that does not exist
 yet, with an empty `policy_id`, so a configuration document that creates the
 policy and grants the permission can be previewed as a whole. `set` itself
 fails when the policy does not exist.
+
+`deleteWhatIf` predicts a delete without performing it: run
+`dsc resource delete --what-if`, or `dsc config set --what-if` with
+`_exist: false`. It reports that the principal's entry would be removed, and
+nothing when the principal holds no direct permission on the policy.
 
 ## Example
 

@@ -110,3 +110,85 @@ func TestNormalizeServiceCredentialDesiredIgnoresPurpose(t *testing.T) {
 		t.Errorf("normalized compare = %v, want no drift", diff)
 	}
 }
+
+func TestProjectServiceCredentialCreateDropsSecret(t *testing.T) {
+	desired := ServiceCredentialState{
+		Name:                  "svc",
+		AzureServicePrincipal: &AzureServicePrincipalState{ApplicationID: "app", DirectoryID: "dir", ClientSecret: "s3cr3t"},
+	}
+
+	projected := projectServiceCredentialCreate(&desired)
+
+	if projected.AzureServicePrincipal == nil || projected.AzureServicePrincipal.DirectoryID != "dir" {
+		t.Fatalf("service principal block not projected: %+v", projected.AzureServicePrincipal)
+	}
+	if projected.AzureServicePrincipal.ClientSecret != "" {
+		t.Error("a projected state must not carry client_secret, like the state Set returns from Get")
+	}
+	if desired.AzureServicePrincipal.ClientSecret.Value() != "s3cr3t" {
+		t.Error("projection must not mutate the desired state")
+	}
+	assertExistTrue(t, projected.Exist)
+}
+
+func TestProjectServiceCredentialUpdateDropsSecret(t *testing.T) {
+	current := ServiceCredentialState{
+		Name:                 "svc",
+		ID:                   "id-1",
+		AzureManagedIdentity: &AzureManagedIdentityState{AccessConnectorID: "ac", CredentialID: "cred-1"},
+	}
+	desired := ServiceCredentialState{
+		Name:                  "svc",
+		AzureServicePrincipal: &AzureServicePrincipalState{ApplicationID: "app", DirectoryID: "dir", ClientSecret: "s3cr3t"},
+	}
+
+	projected := projectServiceCredentialUpdate(&desired, &current)
+
+	if projected.AzureManagedIdentity != nil {
+		t.Error("managed identity must be cleared when switching credential type")
+	}
+	if projected.AzureServicePrincipal == nil || projected.AzureServicePrincipal.ClientSecret != "" {
+		t.Errorf("client_secret must not appear in projections: %+v", projected.AzureServicePrincipal)
+	}
+	if projected.ID != "id-1" {
+		t.Errorf("ID = %q, want carried over from current", projected.ID)
+	}
+	assertExistTrue(t, projected.Exist)
+}
+
+func TestNormalizeServiceCredentialDesiredDropsSecret(t *testing.T) {
+	desired := ServiceCredentialState{
+		Name:                  "svc",
+		AzureServicePrincipal: &AzureServicePrincipalState{ApplicationID: "app", DirectoryID: "dir", ClientSecret: "s3cr3t"},
+	}
+	actual := ServiceCredentialState{
+		Name:                  "svc",
+		AzureServicePrincipal: &AzureServicePrincipalState{ApplicationID: "app", DirectoryID: "dir"},
+	}
+
+	norm := normalizeServiceCredentialDesired(&desired, &actual)
+
+	if norm.AzureServicePrincipal.ClientSecret != "" {
+		t.Error("client_secret must be stripped before comparison")
+	}
+	if diff := dsc.CompareStates(norm, actual); len(diff) != 0 {
+		t.Errorf("normalized compare = %v, want no drift", diff)
+	}
+}
+
+func TestServiceCredentialStateExportName(t *testing.T) {
+	if got := (ServiceCredentialState{Name: "svc-cred"}).ExportName(); got != "svc-cred" {
+		t.Errorf("ExportName() = %q, want svc-cred", got)
+	}
+	if got := (ServiceCredentialState{}).ExportName(); got != "" {
+		t.Errorf("ExportName() without a name = %q, want empty so the engine generates one", got)
+	}
+}
+
+func TestServiceCredentialDeleteWhatIfRequiresName(t *testing.T) {
+	messages, err := (&ServiceCredentialHandler{}).DeleteWhatIf(t.Context(), ServiceCredentialState{})
+	assertUCInvalidInput(t, err)
+	if messages != nil {
+		t.Errorf("messages = %v, want none on invalid input", messages)
+	}
+}

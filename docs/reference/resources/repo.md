@@ -40,13 +40,29 @@ Once the folder exists, only `branch` is updated. Changing `url` or
 Credentials for the remote repository are Git credentials configured
 separately in the workspace. This resource does not manage them.
 
+`head_commit_id` and `id` are marked `readOnly` in the resource schema.
+
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. Lookup and
 export tolerate workspace shards that report Git folders as directory
 objects rather than repo objects.
+
+`get` reports `_exist: false` only when Databricks answers that nothing
+exists at the path, or that the object there is not a Git folder. Any other
+failure, such as missing credentials or a path the caller may not read, is
+an error.
+
+`dsc resource delete --what-if` reports the Git folder that would be removed
+without removing it.
+
+`export` walks the workspace tree and names each instance after its path.
+With DSC 3.3 or later, input given to `export` filters the result, and `*`
+works as a wildcard: `--input '{"path":"/Repos/data-platform/*"}'`. A folder
+the caller cannot list is skipped with a warning, so the export can be
+incomplete for a caller who is not a workspace admin.
 
 ## Example
 

@@ -633,8 +633,12 @@ func TestWorkspaceAssignmentSchemaPermissionsEnum(t *testing.T) {
 				Permissions struct {
 					Type  string `json:"type"`
 					Items struct {
-						Type string   `json:"type"`
-						Enum []string `json:"enum"`
+						Type  string   `json:"type"`
+						Enum  []string `json:"enum"`
+						AnyOf []struct {
+							Type string   `json:"type"`
+							Enum []string `json:"enum"`
+						} `json:"anyOf"`
 					} `json:"items"`
 				} `json:"permissions"`
 			} `json:"properties"`
@@ -649,8 +653,15 @@ func TestWorkspaceAssignmentSchemaPermissionsEnum(t *testing.T) {
 		if permissions.Type != "array" || permissions.Items.Type != "string" {
 			t.Errorf("permissions = %s of %s, want array of string", permissions.Type, permissions.Items.Type)
 		}
-		if !slices.Equal(permissions.Items.Enum, []string{"USER", "ADMIN"}) {
-			t.Errorf("permissions items enum = %v, want [USER ADMIN]", permissions.Items.Enum)
+		// The permission levels are documented as an open enumeration: the
+		// schema also validates what the API returns, so a level the API adds
+		// later must still validate. Set rejects unknown levels itself.
+		if len(permissions.Items.Enum) != 0 {
+			t.Errorf("permissions items carry a closed enum %v, want an open one", permissions.Items.Enum)
+		}
+		anyOf := permissions.Items.AnyOf
+		if len(anyOf) != 2 || !slices.Equal(anyOf[0].Enum, []string{"USER", "ADMIN"}) || anyOf[1].Type != "string" {
+			t.Errorf("permissions items anyOf = %+v, want [USER ADMIN] next to any string", anyOf)
 		}
 		return
 	}
@@ -729,5 +740,71 @@ func TestAssignmentStateAfterWrite(t *testing.T) {
 	got = assignmentStateAfterWrite(read, desired, 42)
 	if !slices.Equal(got.Permissions, []string{"ADMIN"}) {
 		t.Errorf("a read that found the assignment must be returned as is: %+v", got)
+	}
+}
+
+func TestWorkspaceAssignmentExportName(t *testing.T) {
+	tests := []struct {
+		want  string
+		state WorkspaceAssignmentState
+	}{
+		{want: "10/alice@example.com", state: WorkspaceAssignmentState{WorkspaceID: 10, PrincipalID: 42, UserName: "alice@example.com"}},
+		{want: "10/data-engineers", state: WorkspaceAssignmentState{WorkspaceID: 10, PrincipalID: 42, GroupName: "data-engineers"}},
+		{want: "10/6f2c0f3e-app", state: WorkspaceAssignmentState{WorkspaceID: 10, PrincipalID: 42, ServicePrincipalName: "6f2c0f3e-app"}},
+		{want: "10/42", state: WorkspaceAssignmentState{WorkspaceID: 10, PrincipalID: 42}},
+		{want: "10", state: WorkspaceAssignmentState{WorkspaceID: 10}},
+		{want: "", state: WorkspaceAssignmentState{}},
+	}
+	for _, tt := range tests {
+		if got := tt.state.ExportName(); got != tt.want {
+			t.Errorf("ExportName(%+v) = %q, want %q", tt.state, got, tt.want)
+		}
+	}
+}
+
+// TestFilterWorkspaceAssignments pins what Export does with the filter
+// properties next to workspace_id, which the API cannot apply: they narrow
+// the listed assignments the way the engine filters an export.
+func TestFilterWorkspaceAssignments(t *testing.T) {
+	states := workspaceAssignmentsToStates(10, []accessmanagement.WorkspacePermissionAssignmentOutput{
+		assignedUser(1, "alice@example.com", accessmanagement.WorkspacePermission_User),
+		assignedUser(2, "bob@example.org", accessmanagement.WorkspacePermission_Admin, accessmanagement.WorkspacePermission_User),
+		assignedGroup(3, "data-engineers", accessmanagement.WorkspacePermission_User),
+		assignedGroup(4, "data-analysts", accessmanagement.WorkspacePermission_Admin),
+		assignedServicePrincipal(5, "6f2c0f3e-app", accessmanagement.WorkspacePermission_User),
+	})
+
+	tests := []struct {
+		name   string
+		want   []int64
+		filter WorkspaceAssignmentState
+	}{
+		{name: "workspace only keeps everything", filter: WorkspaceAssignmentState{WorkspaceID: 10}, want: []int64{1, 2, 3, 4, 5}},
+		{name: "principal id", filter: WorkspaceAssignmentState{WorkspaceID: 10, PrincipalID: 3}, want: []int64{3}},
+		{name: "user name", filter: WorkspaceAssignmentState{WorkspaceID: 10, UserName: "ALICE@example.com"}, want: []int64{1}},
+		{name: "user name wildcard", filter: WorkspaceAssignmentState{WorkspaceID: 10, UserName: "*@example.org"}, want: []int64{2}},
+		{name: "any user", filter: WorkspaceAssignmentState{WorkspaceID: 10, UserName: "*"}, want: []int64{1, 2}},
+		{name: "group name wildcard", filter: WorkspaceAssignmentState{WorkspaceID: 10, GroupName: "data-*"}, want: []int64{3, 4}},
+		{name: "service principal name", filter: WorkspaceAssignmentState{WorkspaceID: 10, ServicePrincipalName: "6f2c0f3e-app"}, want: []int64{5}},
+		{name: "every filtered permission must be held", filter: WorkspaceAssignmentState{WorkspaceID: 10, Permissions: []string{"admin"}}, want: []int64{2, 4}},
+		{name: "several permissions", filter: WorkspaceAssignmentState{WorkspaceID: 10, Permissions: []string{"USER", "ADMIN"}}, want: []int64{2}},
+		{name: "properties combine", filter: WorkspaceAssignmentState{WorkspaceID: 10, GroupName: "data-*", Permissions: []string{"ADMIN"}}, want: []int64{4}},
+		{name: "another workspace matches nothing", filter: WorkspaceAssignmentState{WorkspaceID: 11}},
+		{name: "nothing matches", filter: WorkspaceAssignmentState{WorkspaceID: 10, GroupName: "finance"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []int64
+			for _, state := range filterWorkspaceAssignments(&tt.filter, states) {
+				got = append(got, state.PrincipalID)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("matched principal ids = %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	if kept := filterWorkspaceAssignments(&WorkspaceAssignmentState{WorkspaceID: 10}, nil); kept != nil {
+		t.Errorf("filtering no assignments = %v, want nil", kept)
 	}
 }

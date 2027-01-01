@@ -17,16 +17,25 @@ type WorkspaceSettingState struct {
 	// value is always serialized (no omitempty) so a never-written setting
 	// reads back as an explicit empty string
 	Value string `json:"value" dsc:"optional" description:"The setting value. For boolean settings use 'true' or 'false'. For string settings use the string value. For enum settings use the enum constant (e.g. ALLOW_ALL, RESTRICT_TOKENS_AND_JOB_RUN_AS, ALLOW_APPROVED_DOMAINS, ALLOWLISTED_COMMIT_PUSH)."`
-	Etag  string `json:"etag,omitempty" description:"Deprecated. The Settings v2 API does not use etags; always empty and retained only for schema compatibility. (read-only)"`
+	Etag  string `json:"etag,omitempty" dsc:"readOnly" description:"Deprecated. The Settings v2 API does not use etags; always empty and retained only for schema compatibility. (read-only)"`
+}
+
+// ExportName names an exported setting after the setting itself.
+func (s WorkspaceSettingState) ExportName() string {
+	return s.SettingName
 }
 
 func workspaceSettingConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/WorkspaceSetting",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage Databricks workspace-level settings.",
 		Tags:        []string{"databricks", "settings", "workspace"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		ExitCodes:   databricksExitCodes(),
+		// Export reads every supported setting and ignores its filter
+		// argument, so the engine filters the results.
+		ExportFilter: dsc.ExportFilterEngine,
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks workspace-level settings.",
 			AllowAdditionalProperties: true,
@@ -325,16 +334,54 @@ func (h *WorkspaceSettingHandler) Delete(_ context.Context, _ WorkspaceSettingSt
 	return nil
 }
 
+// DeleteWhatIf reports what Delete would do. Delete is a no-op — a setting
+// cannot be removed and is not reset either — so there is nothing to predict:
+// no messages, and no API call that could fail where Delete itself would
+// succeed.
+func (h *WorkspaceSettingHandler) DeleteWhatIf(_ context.Context, in WorkspaceSettingState) ([]string, error) {
+	logDebugf(MsgSkipping, "WorkspaceSetting", "delete of setting_name="+in.SettingName, "settings cannot be deleted; the value stays as it is")
+	return nil, nil
+}
+
+// settingExportFailure records a setting that could not be read during export.
+type settingExportFailure struct {
+	err  error
+	name string
+}
+
+// settleSettingExport decides what unreadable settings mean for an export.
+// The settings API has no list call: export reads each supported setting on
+// its own. When none could be read the export as a whole failed and the first
+// error is returned; when some could, the unreadable ones (for example a
+// setting the caller may not read, or one this workspace does not offer) are
+// reported as warnings and the export continues without them.
+func settleSettingExport(kind string, exported int, failures []settingExportFailure) error {
+	if len(failures) == 0 {
+		return nil
+	}
+	if exported == 0 {
+		return fmt.Errorf("failed to read any setting; first error (%s): %w", failures[0].name, failures[0].err)
+	}
+	for _, failure := range failures {
+		logWarnf(MsgExportSkipped, kind, "setting_name="+failure.name, failure.err.Error())
+	}
+	return nil
+}
+
 func (h *WorkspaceSettingHandler) Export(ctx context.Context, _ WorkspaceSettingState) ([]WorkspaceSettingState, error) {
+	logDebugf(MsgListAll, "WorkspaceSetting")
 	var all []WorkspaceSettingState
+	var failures []settingExportFailure
 	for _, name := range allSettingNames() {
 		state, err := h.Get(ctx, WorkspaceSettingState{SettingName: name})
 		if err != nil {
-			// Skip settings where we don't have permission.
-			logInfof(MsgSkipping, "WorkspaceSetting", name, err)
+			failures = append(failures, settingExportFailure{name: name, err: err})
 			continue
 		}
 		all = append(all, state)
+	}
+	if err := settleSettingExport("WorkspaceSetting", len(all), failures); err != nil {
+		return nil, err
 	}
 	return all, nil
 }

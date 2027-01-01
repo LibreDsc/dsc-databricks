@@ -74,6 +74,8 @@ func TestCatalogCompleteness(t *testing.T) {
 		MsgLookup, MsgNotFound, MsgUpdate, MsgCreate, MsgDelete, MsgListAll,
 		MsgAlreadyExists, MsgPut, MsgSkipping, MsgSettingUnset, MsgReadLagging,
 		MsgWhatIfCreate, MsgWhatIfUpdate, MsgWhatIfPut,
+		MsgWhatIfDelete, MsgWhatIfDeleteAbsent, MsgExportSkipped,
+		MsgAction, MsgWhatIfAction,
 		MsgCreatingWorkspaceClient, MsgCreatingAccountClient,
 	}
 	for _, msg := range allMessages {

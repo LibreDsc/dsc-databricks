@@ -109,15 +109,21 @@ nav:
           - ExternalLocation: reference/resources/external-location.md
           - Connection: reference/resources/connection.md
           - Grant: reference/resources/grant.md
+          - WorkspaceBinding: reference/resources/workspace-binding.md
           - User: reference/resources/user.md
           - AccountUser: reference/resources/account-user.md
           - Group: reference/resources/group.md
           - AccountGroup: reference/resources/account-group.md
           - ServicePrincipal: reference/resources/service-principal.md
+          - AccountServicePrincipal: reference/resources/account-service-principal.md
           - Cluster: reference/resources/cluster.md
           - ClusterPolicy: reference/resources/cluster-policy.md
           - ClusterPolicyPermission: reference/resources/cluster-policy-permission.md
+          - InstancePool: reference/resources/instance-pool.md
+          - GlobalInitScript: reference/resources/global-init-script.md
+          - Permission: reference/resources/permission.md
           - Repo: reference/resources/repo.md
+          - GitCredential: reference/resources/git-credential.md
           - Secret: reference/resources/secret.md
           - SecretScope: reference/resources/secret-scope.md
           - SecretAcl: reference/resources/secret-acl.md
@@ -126,6 +132,8 @@ nav:
           - WorkspaceConf: reference/resources/workspace-conf.md
           - WorkspaceSetting: reference/resources/workspace-setting.md
           - AccountSetting: reference/resources/account-setting.md
+          - IpAccessList: reference/resources/ip-access-list.md
+          - NotificationDestination: reference/resources/notification-destination.md
           - WorkspaceAssignment: reference/resources/workspace-assignment.md
       - Command line: reference/cli.md
       - Environment variables: reference/environment-variables.md

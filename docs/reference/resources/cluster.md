@@ -64,12 +64,37 @@ Updating a `TERMINATED` cluster does not restart it; the new configuration
 applies on the next start. Delete terminates the cluster and then removes it
 permanently.
 
+A cluster is reported as absent only when Databricks says it does not exist.
+Any other failure to read it, such as missing permission, is an error. So is
+a `cluster_name` that several clusters share, because cluster names are not
+unique: address those clusters by `cluster_id`.
+
+The values listed for `kind` and `azure_availability` are the ones known
+today. The schema offers them for completion but accepts other values, so a
+value Databricks adds later works without an update.
+
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The DSC engine synthesizes `test` from `get`. `state` and `state_message`
 change over time and are never part of desired state.
+
+`deleteWhatIf` predicts a delete without performing it: run
+`dsc resource delete --what-if`, or `dsc config set --what-if` with
+`_exist: false`. It reports whether the cluster would be terminated first,
+and that it is then removed permanently. It reports nothing when the cluster
+does not exist.
+
+`export` returns every cluster. Each exported instance is named after its
+`cluster_name`, or its `cluster_id` when it has no name; a repeated name gets
+a number, as in `etl (2)`. Input for `export` filters the result on DSC 3.3
+or later: DSC compares it with each cluster, ignoring case and with `*` as a
+wildcard.
+
+```powershell
+dsc resource export -r LibreDsc.Databricks/Cluster --input '{"cluster_name":"etl-*"}'
+```
 
 ## Example
 

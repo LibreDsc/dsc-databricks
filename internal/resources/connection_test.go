@@ -37,3 +37,20 @@ func TestBuildConnectionUpdate(t *testing.T) {
 		}
 	})
 }
+
+func TestConnectionStateExportName(t *testing.T) {
+	if got := (ConnectionState{Name: "warehouse"}).ExportName(); got != "warehouse" {
+		t.Errorf("ExportName() = %q, want warehouse", got)
+	}
+	if got := (ConnectionState{}).ExportName(); got != "" {
+		t.Errorf("ExportName() without a name = %q, want empty so the engine generates one", got)
+	}
+}
+
+func TestConnectionDeleteWhatIfRequiresName(t *testing.T) {
+	messages, err := (&ConnectionHandler{}).DeleteWhatIf(t.Context(), ConnectionState{})
+	assertUCInvalidInput(t, err)
+	if messages != nil {
+		t.Errorf("messages = %v, want none on invalid input", messages)
+	}
+}

@@ -33,6 +33,11 @@ var localizedMessages = map[string]string{
 	MsgWhatIfCreate:            MsgWhatIfCreate,
 	MsgWhatIfUpdate:            MsgWhatIfUpdate,
 	MsgWhatIfPut:               MsgWhatIfPut,
+	MsgWhatIfDelete:            MsgWhatIfDelete,
+	MsgWhatIfDeleteAbsent:      MsgWhatIfDeleteAbsent,
+	MsgExportSkipped:           MsgExportSkipped,
+	MsgAction:                  MsgAction,
+	MsgWhatIfAction:            MsgWhatIfAction,
 	MsgCreatingWorkspaceClient: MsgCreatingWorkspaceClient,
 	MsgCreatingAccountClient:   MsgCreatingAccountClient,
 }
@@ -87,4 +92,8 @@ func logDebugf(format string, args ...any) {
 
 func logInfof(format string, args ...any) {
 	dsc.Logger.Info(localize(format, args...))
+}
+
+func logWarnf(format string, args ...any) {
+	dsc.Logger.Warn(localize(format, args...))
 }

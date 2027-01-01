@@ -52,13 +52,32 @@ option left out of the desired state is removed. Secret option values, such
 as tokens and passwords, are returned redacted by the API, which means a
 configuration that specifies them reports drift on every `test`.
 
+The values in `options` are plain strings, and DSC does not redact them in
+its output or trace messages. To keep a password or token out of a
+configuration document, take it from a `secureString` parameter or the
+`secret()` function and unwrap it with `.secureString`, for example
+`"[parameters('password').secureString]"`.
+
+Read-only properties carry the `readOnly` keyword in the resource schema.
+The resource returns them; leave them out of the desired state.
+
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. Because secret
 options come back redacted, expect persistent drift on connections whose
 `options` include a credential.
+
+`delete` supports what-if natively: `dsc resource delete --what-if`, or a
+configuration run with `--what-if` that declares the connection with
+`_exist: false`, reports the connection it would remove and removes nothing.
+
+`export` names each instance after its connection and returns every connection
+the caller can list. To narrow the result, pass a filter as input, for example
+`--input '{"connection_type": "POSTGRESQL"}'`: DSC 3.3 and later apply it to
+the exported instances, matching strings case-insensitively with `*` as a
+wildcard.
 
 ## Example
 

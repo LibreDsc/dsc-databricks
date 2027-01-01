@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -19,6 +20,11 @@ type AccountUserState struct {
 	Active      bool               `json:"active" dsc:"optional" description:"If this user is active."`
 }
 
+// ExportName names an exported account user after its user name.
+func (u AccountUserState) ExportName() string {
+	return cmp.Or(u.UserName, u.ID)
+}
+
 func (u *AccountUserState) toCreateRequest() scim.CreateAccountUserRequest {
 	return scim.CreateAccountUserRequest{
 		UserName:    optional(u.UserName),
@@ -31,11 +37,14 @@ func (u *AccountUserState) toCreateRequest() scim.CreateAccountUserRequest {
 
 func accountUserConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/AccountUser",
-		Version:     "0.1.0",
-		Description: "Manage Databricks account-level users",
-		Tags:        []string{"databricks", "user", "iam", "account"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/AccountUser",
+		Version:      resourceVersion(),
+		Description:  "Manage Databricks account-level users",
+		Tags:         []string{"databricks", "user", "iam", "account"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks account-level users.",
 			AllowAdditionalProperties: true,
@@ -60,8 +69,11 @@ func (h *AccountUserHandler) Get(ctx context.Context, in AccountUserState) (Acco
 		logDebugf(MsgLookup, "AccountUser", "id="+in.ID)
 		user, err := a.GetAccountUser(ctx, scim.GetAccountUserRequest{Id: new(in.ID)})
 		if err != nil {
-			logInfof(MsgNotFound, "AccountUser", "id="+in.ID)
-			return dsc.NotFound(AccountUserState{ID: in.ID, UserName: in.UserName}, "AccountUser", "id="+in.ID)
+			if isNotFound(err) {
+				logInfof(MsgNotFound, "AccountUser", "id="+in.ID)
+				return dsc.NotFound(AccountUserState{ID: in.ID, UserName: in.UserName}, "AccountUser", "id="+in.ID)
+			}
+			return in, fmt.Errorf("failed to get account user: %w", err)
 		}
 		return accountUserToState(user), nil
 	}
@@ -70,7 +82,11 @@ func (h *AccountUserHandler) Get(ctx context.Context, in AccountUserState) (Acco
 	user, err := firstOf(a.ListAccountUsersIter(ctx, scim.ListAccountUsersRequest{
 		Filter: scimFilterEq("userName", in.UserName),
 	}))
-	if err != nil || user == nil {
+	if err != nil {
+		// A failed lookup says nothing about whether the user exists.
+		return in, fmt.Errorf("failed to list account users: %w", err)
+	}
+	if user == nil {
 		logInfof(MsgNotFound, "AccountUser", "user_name="+in.UserName)
 		return dsc.NotFound(AccountUserState{UserName: in.UserName}, "AccountUser", "user_name="+in.UserName)
 	}
@@ -180,9 +196,9 @@ func (h *AccountUserHandler) Test(ctx context.Context, desired AccountUserState)
 	}
 
 	result := dsc.TestResult[AccountUserState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	// CompareStates skips canonical properties; settle existence first.
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	result.DifferingProperties = dsc.CompareStates(desired, actual)
@@ -199,21 +215,46 @@ func (h *AccountUserHandler) Delete(ctx context.Context, in AccountUserState) er
 		return err
 	}
 
-	if in.ID != "" {
-		logDebugf(MsgDelete, "AccountUser", "id="+in.ID)
-		return a.DeleteAccountUser(ctx, scim.DeleteAccountUserRequest{Id: new(in.ID)})
+	id, key := in.ID, "id="+in.ID
+	if id == "" {
+		key = "user_name=" + in.UserName
+		user, err := firstOf(a.ListAccountUsersIter(ctx, scim.ListAccountUsersRequest{
+			Filter: scimFilterEq("userName", in.UserName),
+		}))
+		if err != nil {
+			return fmt.Errorf("failed to list account users: %w", err)
+		}
+		if user == nil {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "AccountUser", key)
+			return nil
+		}
+		id = deref(user.Id)
 	}
 
-	logDebugf(MsgDelete, "AccountUser", "user_name="+in.UserName)
-	user, err := firstOf(a.ListAccountUsersIter(ctx, scim.ListAccountUsersRequest{
-		Filter: scimFilterEq("userName", in.UserName),
-	}))
-	if err != nil || user == nil {
-		// Already absent — deleting a missing instance succeeds.
-		logInfof(MsgNotFound, "AccountUser", "user_name="+in.UserName)
-		return nil
+	logDebugf(MsgDelete, "AccountUser", key)
+	if err := a.DeleteAccountUser(ctx, scim.DeleteAccountUserRequest{Id: new(id)}); err != nil {
+		if isNotFound(err) {
+			// Already absent — deleting a missing instance succeeds.
+			logInfof(MsgNotFound, "AccountUser", key)
+			return nil
+		}
+		return fmt.Errorf("failed to delete account user: %w", err)
 	}
-	return a.DeleteAccountUser(ctx, scim.DeleteAccountUserRequest{Id: user.Id})
+	return nil
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the user.
+func (h *AccountUserHandler) DeleteWhatIf(ctx context.Context, in AccountUserState) ([]string, error) {
+	if err := requireAtLeastOne("id or user_name", in.ID, in.UserName); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "AccountUser", identityKey("user_name", current.UserName, current.ID)), nil
 }
 
 func (h *AccountUserHandler) Export(ctx context.Context, _ AccountUserState) ([]AccountUserState, error) {

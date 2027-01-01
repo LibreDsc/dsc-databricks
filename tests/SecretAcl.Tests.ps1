@@ -56,6 +56,7 @@ Describe 'Databricks SecretAcl Resource' -Tag 'Databricks', 'SecretAcl' -Skip:(!
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -164,6 +165,19 @@ Describe 'Databricks SecretAcl Resource' -Tag 'Databricks', 'SecretAcl' -Skip:(!
             $result.inDesiredState | Should -Be $false
             $result.differingProperties | Should -Contain 'permission'
         }
+
+        It 'should report in desired state when an absent ACL is declared absent' {
+            $inputJson = @{
+                scope     = $script:testScopeName
+                principal = 'nonexistent-principal-dsc-test'
+                _exist    = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/SecretAcl --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' {
@@ -195,6 +209,18 @@ Describe 'Databricks SecretAcl Resource' -Tag 'Databricks', 'SecretAcl' -Skip:(!
             $inputJson = @{ scope = $script:testScopeName; principal = 'admins' } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/SecretAcl --input $inputJson | ConvertFrom-Json
             $get.actualState._exist | Should -Be $false
+        }
+
+        It 'should predict deleting the existing ACL without deleting it' {
+            $inputJson = @{ scope = $script:testScopeName; principal = $script:testPrincipal } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/SecretAcl --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result._metadata.whatIf | Should -HaveCount 1
+            $result._metadata.whatIf[0] | Should -Match ([regex]::Escape($script:testScopeName))
+
+            $get = dsc resource get -r LibreDsc.Databricks/SecretAcl --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
+            $get.actualState.permission | Should -Be $script:testPermissionUpdated
         }
     }
 

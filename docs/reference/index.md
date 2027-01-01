@@ -15,15 +15,21 @@ resource type is prefixed with `LibreDsc.Databricks/`.
 | [`ExternalLocation`][18]        | Manage Unity Catalog external locations                   | No          |
 | [`Connection`][19]              | Manage Unity Catalog connections for Lakehouse Federation | No          |
 | [`Grant`][13]                   | Manage Unity Catalog privilege grants for a principal     | Yes         |
+| [`WorkspaceBinding`][40]        | Manage Unity Catalog workspace bindings of a securable    | No          |
 | [`User`][20]                    | Manage Databricks workspace users                         | Yes         |
 | [`AccountUser`][21]             | Manage Databricks account-level users                     | Yes         |
 | [`Group`][22]                   | Manage Databricks groups                                  | Yes         |
 | [`AccountGroup`][32]            | Manage Databricks account-level groups                    | Yes         |
 | [`ServicePrincipal`][23]        | Manage Databricks service principals                      | Yes         |
+| [`AccountServicePrincipal`][38] | Manage Databricks account-level service principals        | Yes         |
 | [`Cluster`][12]                 | Manage Databricks compute clusters                        | No          |
 | [`ClusterPolicy`][24]           | Manage Databricks cluster policies                        | No          |
 | [`ClusterPolicyPermission`][35] | Manage Databricks cluster policy permissions              | No          |
+| [`InstancePool`][36]            | Manage Databricks instance pools                          | No          |
+| [`GlobalInitScript`][37]        | Manage Databricks global init scripts                     | No          |
+| [`Permission`][43]              | Manage one principal's permission on a workspace object   | No          |
 | [`Repo`][25]                    | Manage Databricks Git folders (repos)                     | No          |
+| [`GitCredential`][39]           | Manage Databricks Git credentials                         | Yes         |
 | [`Secret`][26]                  | Manage Databricks secrets                                 | No          |
 | [`SecretScope`][15]             | Manage Databricks secret scopes                           | Yes         |
 | [`SecretAcl`][27]               | Manage Databricks secret ACLs                             | Yes         |
@@ -32,6 +38,8 @@ resource type is prefixed with `LibreDsc.Databricks/`.
 | [`WorkspaceConf`][30]           | Manage Databricks workspace configuration                 | No          |
 | [`WorkspaceSetting`][31]        | Manage Databricks workspace-level settings                | No          |
 | [`AccountSetting`][33]          | Manage Databricks account-level settings                  | No          |
+| [`IpAccessList`][42]            | Manage Databricks workspace IP access lists               | Yes         |
+| [`NotificationDestination`][41] | Manage Databricks notification destinations               | Yes         |
 | [`WorkspaceAssignment`][34]     | Manage account principal assignments to a workspace       | Yes         |
 
 Every resource implements the `get`, `set`, `delete`, `export`, and
@@ -109,3 +117,11 @@ satisfies both at once. See [Environment variables][02] and
 [33]: resources/account-setting.md
 [34]: resources/workspace-assignment.md
 [35]: resources/cluster-policy-permission.md
+[36]: resources/instance-pool.md
+[37]: resources/global-init-script.md
+[38]: resources/account-service-principal.md
+[39]: resources/git-credential.md
+[40]: resources/workspace-binding.md
+[41]: resources/notification-destination.md
+[42]: resources/ip-access-list.md
+[43]: resources/permission.md

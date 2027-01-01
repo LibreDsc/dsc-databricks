@@ -26,16 +26,16 @@ type ClusterState struct {
 	SparkVersion           string            `json:"spark_version,omitempty" description:"The Spark runtime version (e.g. 15.4.x-scala2.12). Required on create."`
 	NodeTypeID             string            `json:"node_type_id,omitempty" description:"The node type for worker nodes (e.g. Standard_D4ds_v5)."`
 	DriverNodeTypeID       string            `json:"driver_node_type_id,omitempty" description:"The node type for the driver node. Defaults to node_type_id if unset."`
-	State                  string            `json:"state,omitempty" description:"Current lifecycle state of the cluster (PENDING, RUNNING, TERMINATED, etc.). (read-only)"`
-	StateMessage           string            `json:"state_message,omitempty" description:"Message associated with the most recent state transition. (read-only)"`
+	State                  string            `json:"state,omitempty" dsc:"readOnly" description:"Current lifecycle state of the cluster (PENDING, RUNNING, TERMINATED, etc.). (read-only)"`
+	StateMessage           string            `json:"state_message,omitempty" dsc:"readOnly" description:"Message associated with the most recent state transition. (read-only)"`
 	DataSecurityMode       string            `json:"data_security_mode,omitempty" description:"Data security mode (e.g. SINGLE_USER, USER_ISOLATION)."`
 	SingleUserName         string            `json:"single_user_name,omitempty" description:"User name when data_security_mode is SINGLE_USER."`
 	PolicyID               string            `json:"policy_id,omitempty" description:"ID of the cluster policy used to create the cluster."`
 	InstancePoolID         string            `json:"instance_pool_id,omitempty" description:"ID of the instance pool the cluster belongs to."`
 	DriverInstancePoolID   string            `json:"driver_instance_pool_id,omitempty" description:"ID of the instance pool for the driver node."`
 	RuntimeEngine          string            `json:"runtime_engine,omitempty" description:"Runtime engine: STANDARD or PHOTON."`
-	Kind                   string            `json:"kind,omitempty" enum:"CLASSIC_PREVIEW" description:"The kind of compute described by this specification. CLASSIC_PREVIEW enables next-generation cluster features such as is_single_node."`
-	AzureAvailability      string            `json:"azure_availability,omitempty" enum:"SPOT_AZURE,ON_DEMAND_AZURE,SPOT_WITH_FALLBACK_AZURE" description:"Azure availability type for cluster nodes. SPOT_WITH_FALLBACK_AZURE falls back to on-demand when spot capacity is unavailable."`
+	Kind                   string            `json:"kind,omitempty" enum:"CLASSIC_PREVIEW" dsc:"openEnum" description:"The kind of compute described by this specification. Valid values: CLASSIC_PREVIEW, which enables next-generation cluster features such as is_single_node."`
+	AzureAvailability      string            `json:"azure_availability,omitempty" enum:"SPOT_AZURE,ON_DEMAND_AZURE,SPOT_WITH_FALLBACK_AZURE" dsc:"openEnum" description:"Azure availability type for cluster nodes. Valid values: SPOT_AZURE, ON_DEMAND_AZURE, SPOT_WITH_FALLBACK_AZURE (falls back to on-demand when spot capacity is unavailable)."`
 	NumWorkers             int               `json:"num_workers,omitempty" description:"Number of worker nodes. Mutually exclusive with autoscale."`
 	AutoscaleMinWorkers    int               `json:"autoscale_min_workers,omitempty" description:"Minimum number of workers when autoscaling is enabled."`
 	AutoscaleMaxWorkers    int               `json:"autoscale_max_workers,omitempty" description:"Maximum number of workers when autoscaling is enabled."`
@@ -44,13 +44,27 @@ type ClusterState struct {
 	IsSingleNode           bool              `json:"is_single_node,omitempty" description:"Create a single-node cluster (no workers). Can only be used when kind is CLASSIC_PREVIEW."`
 }
 
+// ExportName names an exported cluster after its cluster_name, or after its
+// cluster_id when it has no name. Cluster names are not unique; the rdk
+// numbers repeated names.
+func (s ClusterState) ExportName() string {
+	if s.ClusterName != "" {
+		return s.ClusterName
+	}
+	return s.ClusterID
+}
+
 func clusterConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
 		Type:        "LibreDsc.Databricks/Cluster",
-		Version:     "0.1.0",
+		Version:     resourceVersion(),
 		Description: "Manage Databricks compute clusters.",
 		Tags:        []string{"databricks", "cluster", "compute"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
+		ExitCodes:   databricksExitCodes(),
+		// Export lists every cluster and ignores its filter argument, so the
+		// engine filters the results.
+		ExportFilter: dsc.ExportFilterEngine,
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Databricks compute clusters.",
 			AllowAdditionalProperties: true,
@@ -139,15 +153,24 @@ func (h *ClusterHandler) Get(ctx context.Context, in ClusterState) (ClusterState
 		logDebugf(MsgLookup, "Cluster", "cluster_id="+in.ClusterID)
 		c, err := w.GetCluster(ctx, clusters.GetClusterRequest{ClusterId: new(in.ClusterID)})
 		if err != nil {
-			logInfof(MsgNotFound, "Cluster", "cluster_id="+in.ClusterID)
-			return dsc.NotFound(ClusterState{ClusterID: in.ClusterID}, "Cluster", "cluster_id="+in.ClusterID)
+			// Only the API saying that the cluster does not exist means
+			// absence; any other failure says nothing about the cluster.
+			if isNotFound(err) {
+				logInfof(MsgNotFound, "Cluster", "cluster_id="+in.ClusterID)
+				return dsc.NotFound(ClusterState{ClusterID: in.ClusterID}, "Cluster", "cluster_id="+in.ClusterID)
+			}
+			return in, fmt.Errorf("failed to get cluster by cluster_id=%s: %w", in.ClusterID, err)
 		}
 		return clusterToState(c), nil
 	}
 
 	logDebugf(MsgLookup, "Cluster", "cluster_name="+in.ClusterName)
 	c, err := findClusterByName(ctx, w, in.ClusterName)
-	if err != nil || c == nil {
+	if err != nil {
+		// A failed listing or an ambiguous name is an error, not absence.
+		return in, fmt.Errorf("failed to look up cluster by cluster_name=%s: %w", in.ClusterName, err)
+	}
+	if c == nil {
 		logInfof(MsgNotFound, "Cluster", "cluster_name="+in.ClusterName)
 		return dsc.NotFound(ClusterState{ClusterName: in.ClusterName}, "Cluster", "cluster_name="+in.ClusterName)
 	}
@@ -406,9 +429,39 @@ func (h *ClusterHandler) SetWhatIf(ctx context.Context, desired ClusterState) (C
 	return projectClusterCreate(&desired), nil
 }
 
+// clusterInputKey identifies the cluster an input refers to in messages.
+func clusterInputKey(in *ClusterState) string {
+	if in.ClusterID != "" {
+		return "cluster_id=" + in.ClusterID
+	}
+	return "cluster_name=" + in.ClusterName
+}
+
+// clusterDeleteKey identifies an existing cluster in delete messages and says
+// what Delete does to it: a cluster that is not TERMINATED is terminated
+// first, and every cluster is then permanently deleted.
+func clusterDeleteKey(current *ClusterState) string {
+	key := "cluster_id=" + current.ClusterID
+	if current.State != string(clusters.ClusterState_ClusterState_Terminated) {
+		return key + " (terminate, then permanently delete)"
+	}
+	return key + " (permanently delete)"
+}
+
+// Delete terminates the cluster when it is not TERMINATED yet and then
+// permanently deletes it, so it no longer appears in the workspace.
 func (h *ClusterHandler) Delete(ctx context.Context, in ClusterState) error {
 	if err := requireAtLeastOne("cluster_id or cluster_name", in.ClusterID, in.ClusterName); err != nil {
 		return err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return err
+	}
+	if !current.ShouldExist() {
+		// Already absent — deleting a missing instance succeeds.
+		return nil
 	}
 
 	w, err := workspaceClient(ctx, clusters.NewClient)
@@ -416,33 +469,18 @@ func (h *ClusterHandler) Delete(ctx context.Context, in ClusterState) error {
 		return err
 	}
 
-	clusterID := in.ClusterID
-	if clusterID == "" {
-		logDebugf(MsgDelete, "Cluster", "cluster_name="+in.ClusterName)
-		c, lookupErr := findClusterByName(ctx, w, in.ClusterName)
-		if lookupErr != nil || c == nil {
-			// Already absent — deleting a missing instance succeeds.
-			logInfof(MsgNotFound, "Cluster", "cluster_name="+in.ClusterName)
-			return nil
-		}
-		clusterID = deref(c.ClusterId)
-	}
-
-	logDebugf(MsgDelete, "Cluster", "cluster_id="+clusterID)
-	// Terminate the cluster first if it is running, then permanently delete
-	// it so it no longer appears in the workspace.
-	cluster, err := w.GetCluster(ctx, clusters.GetClusterRequest{ClusterId: new(clusterID)})
-	if err != nil {
-		// Cluster already gone — nothing to do.
-		return nil
-	}
-
-	if cluster.State != clusters.ClusterState_ClusterState_Terminated {
+	clusterID := current.ClusterID
+	logDebugf(MsgDelete, "Cluster", clusterDeleteKey(&current))
+	if current.State != string(clusters.ClusterState_ClusterState_Terminated) {
 		// DeleteCluster terminates a running cluster and is a documented
 		// no-op for one that is already TERMINATING, so in both cases the
 		// waiter tracks the termination to completion.
 		wait, err := w.DeleteCluster(ctx, clusters.DeleteClusterRequest{ClusterId: new(clusterID)})
 		if err != nil {
+			if isNotFound(err) {
+				// Permanently deleted by someone else since the lookup.
+				return nil
+			}
 			return fmt.Errorf("failed to terminate cluster: %w", err)
 		}
 		if _, err := wait.Wait(ctx, lro.WithTimeout(clusterWaitTimeout)); err != nil {
@@ -451,7 +489,27 @@ func (h *ClusterHandler) Delete(ctx context.Context, in ClusterState) error {
 	}
 
 	_, err = w.PermanentDeleteCluster(ctx, clusters.PermanentDeleteClusterRequest{ClusterId: new(clusterID)})
+	if isNotFound(err) {
+		return nil
+	}
 	return err
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the cluster.
+// The message says whether the cluster would be terminated first.
+func (h *ClusterHandler) DeleteWhatIf(ctx context.Context, in ClusterState) ([]string, error) {
+	if err := requireAtLeastOne("cluster_id or cluster_name", in.ClusterID, in.ClusterName); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if !current.ShouldExist() {
+		return whatIfDelete(false, "Cluster", clusterInputKey(&in)), nil
+	}
+	return whatIfDelete(true, "Cluster", clusterDeleteKey(&current)), nil
 }
 
 func (h *ClusterHandler) Export(ctx context.Context, _ ClusterState) ([]ClusterState, error) {

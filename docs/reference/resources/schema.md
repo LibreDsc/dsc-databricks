@@ -39,6 +39,9 @@ Type: `LibreDsc.Databricks/Schema`
 | `properties`                     | object  | No       | Key-value properties attached to the schema.                                             |
 | `_exist`                         | boolean | No       | Whether the instance should exist. Default: `true`.                                      |
 
+Read-only properties carry the `readOnly` keyword in the resource schema.
+The resource returns them; leave them out of the desired state.
+
 Renaming is not modeled: changing `name` or `catalog_name` addresses a
 different schema. `owner` and `enable_predictive_optimization` are applied by
 a follow-up update when creating, because the create API does not accept
@@ -46,11 +49,21 @@ them.
 
 ## Capabilities
 
-`get`, `set`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The DSC engine synthesizes `test` from `get`. Delete removes the schema with
-force semantics: contained objects are removed with it. Export enumerates
-the schemas of every catalog the caller can list.
+force semantics: contained objects are removed with it.
+
+`delete` supports what-if natively: `dsc resource delete --what-if`, or a
+configuration run with `--what-if` that declares the schema with
+`_exist: false`, reports the schema it would remove and removes nothing.
+
+`export` names each instance `catalog_name.name` and enumerates the schemas of
+every catalog the caller can list. A catalog whose schemas cannot be listed is
+left out with a warning. To narrow the result, pass a filter as input, for
+example `--input '{"catalog_name": "engineering"}'`: DSC 3.3 and later apply
+it to the exported instances, matching strings case-insensitively with `*` as
+a wildcard.
 
 ## Example
 

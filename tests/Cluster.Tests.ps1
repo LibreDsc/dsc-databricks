@@ -68,6 +68,7 @@ Describe 'Databricks Cluster Resource' -Tag 'Databricks', 'Cluster' -Skip:(!$scr
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -293,6 +294,15 @@ Describe 'Databricks Cluster Resource' -Tag 'Databricks', 'Cluster' -Skip:(!$scr
         }
     }
 
+    Context 'Test Operation' -Tag 'Test' {
+        It 'should report an absent cluster declared with _exist=false as in the desired state' {
+            $inputJson = @{ cluster_name = (New-TestClusterName); _exist = $false } | ConvertTo-Json -Compress
+            $result = dsc resource test -r LibreDsc.Databricks/Cluster --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.inDesiredState | Should -Be $true
+        }
+    }
+
     Context 'WhatIf Operation' -Tag 'WhatIf' {
         BeforeEach {
             if (-not $script:testClusterId) { Set-ItResult -Skipped -Because 'the cluster fixture was not created' }
@@ -314,6 +324,20 @@ Describe 'Databricks Cluster Resource' -Tag 'Databricks', 'Cluster' -Skip:(!$scr
             $inputJson = @{ cluster_id = $script:testClusterId } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Cluster --input $inputJson | ConvertFrom-Json
             $get.actualState.autotermination_minutes | Should -Be 30
+        }
+
+        It 'should predict a delete without deleting the cluster' {
+            $inputJson = @{ cluster_id = $script:testClusterId } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Cluster --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            @($result._metadata.whatIf)[0] | Should -Match ([regex]::Escape($script:testClusterId))
+        }
+
+        It 'should still find the cluster after the delete what-if' {
+            $inputJson = @{ cluster_id = $script:testClusterId } | ConvertTo-Json -Compress
+            $get = dsc resource get -r LibreDsc.Databricks/Cluster --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

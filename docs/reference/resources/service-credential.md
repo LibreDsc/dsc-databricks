@@ -60,19 +60,39 @@ Type: `LibreDsc.Databricks/ServiceCredential`
 
 ### azure_service_principal
 
-| Name             | Type   | Required | Description                                                                                                        |
-|------------------|--------|----------|--------------------------------------------------------------------------------------------------------------------|
-| `application_id` | string | Yes      | Application (client) ID of the Microsoft Entra application.                                                        |
-| `directory_id`   | string | Yes      | Directory (tenant) ID of the Microsoft Entra application.                                                          |
-| `client_secret`  | string | No       | Client secret of the application. Write-only: the API never returns it, so drift on the secret cannot be detected. |
+| Name             | Type          | Required | Description                                                                                                                                                        |
+|------------------|---------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `application_id` | string        | Yes      | Application (client) ID of the Microsoft Entra application.                                                                                                        |
+| `directory_id`   | string        | Yes      | Directory (tenant) ID of the Microsoft Entra application.                                                                                                          |
+| `client_secret`  | secure string | No       | Client secret of the application. Takes a plain string or a `secureString` value. Write-only: the API never returns it, so drift on the secret cannot be detected. |
+
+`client_secret` is a secure property: give it a `secureString` parameter or
+the `secret()` function directly, and DSC shows `<secureValue>` in its place
+in results and trace messages. A plain string is accepted as well. See
+[StorageCredential][01] for an example.
+
+Read-only properties carry the `readOnly` keyword in the resource schema.
+The resource returns them; leave them out of the desired state.
 
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The native `test` normalizes server-computed nested fields (such as
 `credential_id`) and write-only fields (`client_secret`, `skip_validation`)
 before comparing, so a configuration that specifies them still converges.
+A credential declared with `_exist: false` is in the desired state when it
+does not exist.
+
+`delete` supports what-if natively: `dsc resource delete --what-if`, or a
+configuration run with `--what-if` that declares the credential with
+`_exist: false`, reports the credential it would remove and removes nothing.
+
+`export` names each instance after its credential and returns every credential
+the caller can list, without secrets. To narrow the result, pass a filter as
+input, for example `--input '{"name": "svc*"}'`: DSC 3.3 and later apply it to
+the exported instances, matching strings case-insensitively with `*` as a
+wildcard.
 
 ## Example
 

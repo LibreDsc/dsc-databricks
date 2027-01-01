@@ -48,6 +48,7 @@ Describe 'Databricks Group Resource' -Tag 'Databricks', 'Group' -Skip:(!$script:
             $result.capabilities | Should -Contain 'delete'
             $result.capabilities | Should -Contain 'export'
             $result.capabilities | Should -Contain 'setWhatIf'
+            $result.capabilities | Should -Contain 'deleteWhatIf'
         }
     }
 
@@ -156,6 +157,19 @@ Describe 'Databricks Group Resource' -Tag 'Databricks', 'Group' -Skip:(!$script:
                 Set-ItResult -Inconclusive -Because "SCIM API may return inconsistent boolean values: $_"
             }
         }
+
+        It 'should report inDesiredState=true for a group that is absent and declared with _exist=false' {
+            $inputJson = @{
+                display_name = New-TestGroupName
+                _exist       = $false
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource test -r LibreDsc.Databricks/Group --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState._exist | Should -Be $false
+            $result.inDesiredState | Should -Be $true
+            $result.differingProperties | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Export Operation' -Tag 'Export' {
@@ -187,10 +201,12 @@ Describe 'Databricks Group Resource' -Tag 'Databricks', 'Group' -Skip:(!$script:
             $g1 = $result.resources | Where-Object { $_.properties.display_name -eq $script:testGroupName }
             $g1 | Should -Not -BeNullOrEmpty
             $g1.properties._exist | Should -Be $true
+            $g1.name | Should -Be $script:testGroupName
 
             $g2 = $result.resources | Where-Object { $_.properties.display_name -eq $script:exportGroupName }
             $g2 | Should -Not -BeNullOrEmpty
             $g2.properties._exist | Should -Be $true
+            $g2.name | Should -Be $script:exportGroupName
         }
     }
 
@@ -211,6 +227,17 @@ Describe 'Databricks Group Resource' -Tag 'Databricks', 'Group' -Skip:(!$script:
             $inputJson = @{ id = $script:testGroupId } | ConvertTo-Json -Compress
             $get = dsc resource get -r LibreDsc.Databricks/Group --input $inputJson | ConvertFrom-Json
             $get.actualState.external_id | Should -Not -Be 'whatif-external-id'
+        }
+
+        It 'should predict the delete of the group without deleting it' {
+            $inputJson = @{ display_name = $script:testGroupName } | ConvertTo-Json -Compress
+            $result = dsc resource delete -r LibreDsc.Databricks/Group --input $inputJson --what-if | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            @($result._metadata.whatIf).Count | Should -Be 1
+            [string]$result._metadata.whatIf | Should -Match ([regex]::Escape($script:testGroupName))
+
+            $get = dsc resource get -r LibreDsc.Databricks/Group --input $inputJson | ConvertFrom-Json
+            $get.actualState._exist | Should -Be $true
         }
     }
 

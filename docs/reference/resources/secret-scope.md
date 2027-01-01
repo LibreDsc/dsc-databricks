@@ -22,12 +22,23 @@ Type: `LibreDsc.Databricks/SecretScope`
 | `backend_type` | string  | No       | The backend type the scope was created with. Read-only. |
 | `_exist`       | boolean | No       | Whether the instance should exist. Default: `true`.     |
 
+`backend_type` is marked `readOnly` in the resource schema.
+
 ## Capabilities
 
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`.
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
-The resource implements a native `test`. Deleting a scope removes the
-secrets and ACLs stored within it.
+The resource implements a native `test`. It also settles `_exist: false`: a
+scope that is declared absent and does not exist is in the desired state,
+and one that still exists reports `_exist` as the differing property.
+
+Deleting a scope removes the secrets and ACLs stored within it.
+`dsc resource delete --what-if` reports the scope that would be removed
+without removing it.
+
+`export` names each instance after its scope. With DSC 3.3 or later, input
+given to `export` filters the result, and `*` works as a wildcard:
+`--input '{"scope":"deployment-*"}'`.
 
 ## Example
 

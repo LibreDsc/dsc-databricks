@@ -1,8 +1,11 @@
 package resources
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
+	dsc "github.com/LibreDsc/dsc-go-rdk"
 	"github.com/databricks/sdk-go/accessmanagement/v1"
 )
 
@@ -221,4 +224,96 @@ func TestWarehouseAccessControlRequest(t *testing.T) {
 			t.Errorf("principalNames = (%q, %q, %q), want group only", u, g, s)
 		}
 	})
+}
+
+// Both the state and a pointer to it name exported instances.
+var (
+	_ dsc.ExportNamer = SqlWarehousePermissionState{}
+	_ dsc.ExportNamer = &SqlWarehousePermissionState{}
+)
+
+func TestSqlWarehousePermissionExportName(t *testing.T) {
+	tests := []struct {
+		name  string
+		want  string
+		state SqlWarehousePermissionState
+	}{
+		{
+			name:  "warehouse name and group",
+			state: SqlWarehousePermissionState{WarehouseID: "1234567890abcdef", WarehouseName: "reporting", GroupName: "users", PermissionLevel: "CAN_USE"},
+			want:  "reporting users",
+		},
+		{
+			name:  "warehouse id when the name is not known",
+			state: SqlWarehousePermissionState{WarehouseID: "1234567890abcdef", UserName: "u@example.com"},
+			want:  "1234567890abcdef u@example.com",
+		},
+		{
+			name:  "service principal",
+			state: SqlWarehousePermissionState{WarehouseName: "reporting", ServicePrincipalName: "sp-app-id"},
+			want:  "reporting sp-app-id",
+		},
+		{name: "empty state", state: SqlWarehousePermissionState{}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.state.ExportName(); got != tt.want {
+				t.Errorf("ExportName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWarehousePermissionKey(t *testing.T) {
+	tests := []struct {
+		name  string
+		want  string
+		state SqlWarehousePermissionState
+	}{
+		{
+			name:  "warehouse id wins over warehouse name",
+			state: SqlWarehousePermissionState{WarehouseID: "1234567890abcdef", WarehouseName: "reporting", GroupName: "users"},
+			want:  "group_name=users warehouse_id=1234567890abcdef",
+		},
+		{
+			name:  "warehouse name when the id is not known",
+			state: SqlWarehousePermissionState{WarehouseName: "reporting", UserName: "u@example.com"},
+			want:  "user_name=u@example.com warehouse_name=reporting",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := warehousePermissionKey(&tt.state); got != tt.want {
+				t.Errorf("warehousePermissionKey() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The validation runs before any client is created, so these cases never
+// reach a workspace.
+func TestSqlWarehousePermissionDeleteWhatIfValidation(t *testing.T) {
+	tests := []struct {
+		name        string
+		wantMessage string
+		state       SqlWarehousePermissionState
+	}{
+		{name: "no warehouse", state: SqlWarehousePermissionState{GroupName: "users"}, wantMessage: "warehouse_id or warehouse_name"},
+		{name: "no principal", state: SqlWarehousePermissionState{WarehouseID: "1234567890abcdef"}, wantMessage: "user_name, group_name, or service_principal_name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			messages, err := (&SqlWarehousePermissionHandler{}).DeleteWhatIf(t.Context(), tt.state)
+			if messages != nil {
+				t.Errorf("messages = %v, want none for invalid input", messages)
+			}
+			var exitErr *dsc.ExitCodeError
+			if !errors.As(err, &exitErr) || exitErr.Code != dsc.ExitInvalidInput {
+				t.Fatalf("error = %v, want invalid-input exit code", err)
+			}
+			if !strings.Contains(err.Error(), tt.wantMessage) {
+				t.Errorf("error = %q, want it to mention %q", err, tt.wantMessage)
+			}
+		})
+	}
 }

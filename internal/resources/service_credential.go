@@ -15,23 +15,31 @@ type ServiceCredentialState struct {
 	AzureManagedIdentity  *AzureManagedIdentityState  `json:"azure_managed_identity,omitempty" description:"Azure managed identity credential configuration."`
 	AzureServicePrincipal *AzureServicePrincipalState `json:"azure_service_principal,omitempty" description:"Azure service principal credential configuration."`
 	Name                  string                      `json:"name" description:"Name of the credential. Unique among storage and service credentials within the metastore."`
-	Purpose               string                      `json:"purpose,omitempty" description:"Deprecated. The Credentials API no longer accepts or returns a purpose; the value is ignored and retained only for schema compatibility." enum:"SERVICE,STORAGE"`
+	Purpose               string                      `json:"purpose,omitempty" description:"Deprecated. The Credentials API no longer accepts or returns a purpose; the value is ignored and retained only for schema compatibility. Known values: SERVICE, STORAGE." enum:"SERVICE,STORAGE" dsc:"openEnum"`
 	Comment               string                      `json:"comment,omitempty" description:"User-provided free-form text description."`
 	Owner                 string                      `json:"owner,omitempty" description:"Username of the current owner of the credential."`
-	IsolationMode         string                      `json:"isolation_mode,omitempty" description:"Whether the credential is accessible from all workspaces or a specific set. Valid values: ISOLATION_MODE_ISOLATED, ISOLATION_MODE_OPEN." enum:"ISOLATION_MODE_ISOLATED,ISOLATION_MODE_OPEN"`
-	ID                    string                      `json:"id,omitempty" description:"Unique identifier of the credential. (read-only)"`
-	MetastoreID           string                      `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)"`
+	IsolationMode         string                      `json:"isolation_mode,omitempty" description:"Whether the credential is accessible from all workspaces or a specific set. Valid values: ISOLATION_MODE_ISOLATED, ISOLATION_MODE_OPEN." enum:"ISOLATION_MODE_ISOLATED,ISOLATION_MODE_OPEN" dsc:"openEnum"`
+	ID                    string                      `json:"id,omitempty" description:"Unique identifier of the credential. (read-only)" dsc:"readOnly"`
+	MetastoreID           string                      `json:"metastore_id,omitempty" description:"Unique identifier of the parent metastore. (read-only)" dsc:"readOnly"`
 	ReadOnly              bool                        `json:"read_only" dsc:"optional" description:"Whether the credential is usable only for read operations."`
 	SkipValidation        bool                        `json:"skip_validation,omitempty" description:"Skip validation of the credential when creating or updating. Write-only behavior toggle."`
 }
 
+// ExportName names an exported credential after the credential.
+func (s ServiceCredentialState) ExportName() string {
+	return s.Name
+}
+
 func serviceCredentialConfig() dsc.ResourceConfig {
 	return dsc.ResourceConfig{
-		Type:        "LibreDsc.Databricks/ServiceCredential",
-		Version:     "0.1.0",
-		Description: "Manage Unity Catalog service credentials in a Databricks workspace.",
-		Tags:        []string{"databricks", "servicecredential", "unitycatalog"},
-		SetReturn:   dsc.SetReturnStateAndDiff,
+		Type:         "LibreDsc.Databricks/ServiceCredential",
+		Version:      resourceVersion(),
+		Description:  "Manage Unity Catalog service credentials in a Databricks workspace.",
+		Tags:         []string{"databricks", "servicecredential", "unitycatalog"},
+		SetReturn:    dsc.SetReturnStateAndDiff,
+		TestReturn:   dsc.TestReturnStateAndDiff,
+		ExportFilter: dsc.ExportFilterEngine,
+		ExitCodes:    databricksExitCodes(),
 		SchemaOptions: dsc.SchemaOptions{
 			SchemaDescription:         "Schema for managing Unity Catalog service credentials.",
 			AllowAdditionalProperties: true,
@@ -144,8 +152,11 @@ func (h *ServiceCredentialHandler) Get(ctx context.Context, in ServiceCredential
 	logDebugf(MsgLookup, "ServiceCredential", "name="+in.Name)
 	c, err := w.GetCredential(ctx, uccredentials.GetCredentialRequest{NameArg: new(in.Name)})
 	if err != nil {
-		logInfof(MsgNotFound, "ServiceCredential", "name="+in.Name)
-		return dsc.NotFound(ServiceCredentialState{Name: in.Name}, "ServiceCredential", "name="+in.Name)
+		if isNotFound(err) {
+			logInfof(MsgNotFound, "ServiceCredential", "name="+in.Name)
+			return dsc.NotFound(ServiceCredentialState{Name: in.Name}, "ServiceCredential", "name="+in.Name)
+		}
+		return in, fmt.Errorf("failed to get service credential: %w", err)
 	}
 
 	return serviceCredentialFromStorageInfo(c), nil
@@ -201,9 +212,9 @@ func (h *ServiceCredentialHandler) Set(ctx context.Context, desired ServiceCrede
 
 // projectServiceCredentialCreate returns the state Set's create path would
 // produce. id, metastore_id, and the nested credential_id stay empty;
-// client_secret is write-only and omitted; purpose is not returned by the
-// API and stays empty. Owner and isolation_mode are applied by the chained
-// post-create update.
+// client_secret is a write-only secret and is never carried; purpose is not
+// returned by the API and stays empty. Owner and isolation_mode are applied
+// by the chained post-create update.
 func projectServiceCredentialCreate(desired *ServiceCredentialState) ServiceCredentialState {
 	projected := ServiceCredentialState{
 		Name:                  desired.Name,
@@ -305,9 +316,8 @@ func (h *ServiceCredentialHandler) Test(ctx context.Context, desired ServiceCred
 	}
 
 	result := dsc.TestResult[ServiceCredentialState]{ActualState: actual}
-	if !actual.ShouldExist() {
-		// CompareStates skips canonical properties; report existence drift explicitly.
-		result.DifferingProperties = []string{"_exist"}
+	if diff, decided := existenceDiff(desired.ShouldExist(), actual.ShouldExist()); decided {
+		result.DifferingProperties = diff
 		return result, nil
 	}
 	normalized := normalizeServiceCredentialDesired(&desired, &actual)
@@ -339,6 +349,19 @@ func (h *ServiceCredentialHandler) Delete(ctx context.Context, in ServiceCredent
 		Force:   new(true),
 	})
 	return err
+}
+
+// DeleteWhatIf predicts what Delete would do without touching the credential.
+func (h *ServiceCredentialHandler) DeleteWhatIf(ctx context.Context, in ServiceCredentialState) ([]string, error) {
+	if err := requireFields(field{"name", in.Name}); err != nil {
+		return nil, err
+	}
+
+	current, err := h.Get(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return whatIfDelete(current.ShouldExist(), "ServiceCredential", "name="+in.Name), nil
 }
 
 func (h *ServiceCredentialHandler) Export(ctx context.Context, _ ServiceCredentialState) ([]ServiceCredentialState, error) {
