@@ -7,6 +7,9 @@ it by the two-level full name `catalog_name.schema_name`.
 
 Type: `LibreDsc.Databricks/Schema`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -48,8 +51,6 @@ a follow-up update when creating, because the create API does not accept
 them.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The DSC engine synthesizes `test` from `get`. Delete removes the schema with
 force semantics: contained objects are removed with it.

@@ -331,7 +331,8 @@ capability methods (incl. `SetWhatIf` + projection helpers and
 `DeleteWhatIf`) → `xConfig()` function (version, exit codes, export filter)
 → one `MustRegister` line in `register.go` → Pester suite in `tests/` (incl.
 a WhatIf context) → unit tests for pure helpers and projections → reference
-page in `docs/reference/resources/`, listed in the `mkdocs.yml` nav, the table
+page in `docs/reference/resources/` (operations listed under `Type:` with
+`{ .capabilities }`), listed under its group in the `mkdocs.yml` nav, the table
 in `docs/reference/index.md`, and the home page grid in `overrides/home.html`
 → update `NEXT_CHANGELOG.md`.
 

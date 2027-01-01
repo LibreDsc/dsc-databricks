@@ -5,6 +5,9 @@ principal's permission on one scope, identified by `scope` and `principal`.
 
 Type: `LibreDsc.Databricks/SecretAcl`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -30,8 +33,6 @@ which implies `READ`. A principal holds one entry per scope, so applying a
 new `permission` replaces the previous one rather than adding to it.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`. It also settles `_exist: false`: an
 entry that is declared absent and does not exist is in the desired state,

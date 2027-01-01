@@ -6,6 +6,9 @@ required for every operation.
 
 Type: `LibreDsc.Databricks/Cluster`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -74,8 +77,6 @@ today. The schema offers them for completion but accepts other values, so a
 value Databricks adds later works without an update.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The DSC engine synthesizes `test` from `get`. `state` and `state_message`
 change over time and are never part of desired state.

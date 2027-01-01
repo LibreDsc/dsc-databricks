@@ -1,3 +1,7 @@
+---
+icon: lucide/terminal
+---
+
 # Command line
 
 The resources are operated in two ways: through the Microsoft DSC engine

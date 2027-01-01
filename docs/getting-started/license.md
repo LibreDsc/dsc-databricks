@@ -57,7 +57,7 @@ cache, or generate one with a tool such as `go-licenses`.
 
 The documentation on this site is part of the same repository and is covered
 by the same MIT license. The site is built with
-[Material for MkDocs][05], which is separately licensed under MIT.
+[Zensical][05], which is separately licensed under MIT.
 
 <!-- Link references -->
 [00]: https://github.com/LibreDsc/dsc-databricks/blob/main/LICENSE
@@ -65,4 +65,4 @@ by the same MIT license. The site is built with
 [02]: https://github.com/LibreDsc/dsc-go-rdk
 [03]: https://pkg.go.dev/golang.org/x/text
 [04]: https://github.com/LibreDsc/dsc-databricks/blob/main/go.mod
-[05]: https://squidfunk.github.io/mkdocs-material/
+[05]: https://zensical.org/

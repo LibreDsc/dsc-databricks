@@ -6,6 +6,9 @@ write or by inheriting a Databricks policy family.
 
 Type: `LibreDsc.Databricks/ClusterPolicy`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -40,8 +43,6 @@ definition, or inherit a family and adjust it with
 `policy_family_definition_overrides`.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 

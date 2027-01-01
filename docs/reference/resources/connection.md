@@ -7,6 +7,9 @@ Catalog.
 
 Type: `LibreDsc.Databricks/Connection`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -62,8 +65,6 @@ Read-only properties carry the `readOnly` keyword in the resource schema.
 The resource returns them; leave them out of the desired state.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. Because secret
 options come back redacted, expect persistent drift on connections whose

@@ -1,23 +1,174 @@
-/* Deep-teal "lakehouse" identity for dsc-databricks docs.
-   Palette: primary #0E7C86 / light #17A2AE / dark #085E66,
-   accent #00B8A9, slate link tint #4FD1DB. */
+/* "Lagoon" identity for the dsc-databricks docs: a teal accent on white, or on
+   near-black in dark mode. Zensical's modern theme supplies the layout; this
+   file only sets colors and styles the few elements it does not have. */
+
+/* ------------------------------------------------------------------------ */
+/* Colors                                                                   */
+/* ------------------------------------------------------------------------ */
 
 :root > * {
-  /* Header, navigation highlights, primary buttons. */
-  --md-primary-fg-color: #0e7c86;
+  --md-primary-fg-color: #0a6f69;
   --md-primary-fg-color--light: #17a2ae;
   --md-primary-fg-color--dark: #085e66;
+  --md-typeset-a-color: #0a6f69;
 
-  /* Hover states, focus rings, active elements. */
-  --md-accent-fg-color: #00b8a9;
-  --md-accent-fg-color--transparent: rgba(0, 184, 169, 0.1);
+  /* Active navigation, hover states, focus rings. */
+  --md-accent-fg-color: #0a6f69;
+  --md-accent-fg-color--transparent: rgba(10, 111, 105, 0.11);
+
+  --md-code-bg-color: #f2f6f6;
 }
 
-/* Dark mode: with primary set to "custom" the theme applies no link-color
-   override, so a dark tint would produce low-contrast links on slate.
-   Lift links to a light teal and cool the surface hue toward teal. */
 [data-md-color-scheme="slate"] {
-  --md-typeset-a-color: #4fd1db;
-  --md-accent-fg-color: #35c8bb;
-  --md-hue: 195; /* Material default is 232 */
+  --md-hue: 190;
+  --md-default-bg-color: #0a1113;
+  --md-default-bg-color--light: rgba(10, 17, 19, 0.78);
+  --md-code-bg-color: #121d20;
+  --md-typeset-a-color: #62dccf;
+  --md-accent-fg-color: #62dccf;
+  --md-accent-fg-color--transparent: rgba(98, 220, 207, 0.15);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Announcement bar                                                         */
+/* ------------------------------------------------------------------------ */
+
+.md-banner {
+  color: #e9f0f0;
+  background-color: #0b1518;
+}
+
+.md-typeset .mdx-announce {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+.md-typeset .mdx-announce:is(:focus, :hover) {
+  color: #7cebdd;
+}
+
+.mdx-announce__tag {
+  flex-shrink: 0;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #7cebdd;
+  background-color: #143a37;
+  border-radius: 1rem;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Navigation: icons for the resource groups                                */
+/* ------------------------------------------------------------------------ */
+
+/* A navigation section has no front matter to carry an icon, so each group
+   is recognised by the links it holds. Two links per group are listed
+   because the link to the current page is "./" instead of its path. */
+/* Unity Catalog */
+.md-nav__item--nested:has(
+    > .md-nav > .md-nav__list > .md-nav__item
+      > :is(a[href$="/catalog/"], a[href$="/schema/"])
+  ) {
+  --mdx-group-icon: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg>');
+}
+
+/* Identity */
+.md-nav__item--nested:has(
+    > .md-nav > .md-nav__list > .md-nav__item
+      > :is(a[href$="/user/"], a[href$="/group/"])
+  ) {
+  --mdx-group-icon: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>');
+}
+
+/* Compute */
+.md-nav__item--nested:has(
+    > .md-nav > .md-nav__list > .md-nav__item
+      > :is(a[href$="/cluster/"], a[href$="/instance-pool/"])
+  ) {
+  --mdx-group-icon: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20v2M12 2v2M17 20v2M17 2v2M2 12h2M2 17h2M2 7h2M20 12h2M20 17h2M20 7h2M7 20v2M7 2v2"/><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="8" height="8" x="8" y="8" rx="1"/></svg>');
+}
+
+/* Secrets and Git */
+.md-nav__item--nested:has(
+    > .md-nav > .md-nav__list > .md-nav__item
+      > :is(a[href$="/secret/"], a[href$="/repo/"])
+  ) {
+  --mdx-group-icon: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="black"/></svg>');
+}
+
+/* SQL */
+.md-nav__item--nested:has(
+    > .md-nav > .md-nav__list > .md-nav__item
+      > :is(a[href$="/sql-warehouse/"], a[href$="/sql-warehouse-permission/"])
+  ) {
+  --mdx-group-icon: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>');
+}
+
+/* Settings */
+.md-nav__item--nested:has(
+    > .md-nav > .md-nav__list > .md-nav__item
+      > :is(a[href$="/workspace-conf/"], a[href$="/workspace-setting/"])
+  ) {
+  --mdx-group-icon: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3"/></svg>');
+}
+
+.md-nav__item--nested:has(
+    > .md-nav > .md-nav__list > .md-nav__item
+      > :is(
+        a[href$="/catalog/"],
+        a[href$="/schema/"],
+        a[href$="/user/"],
+        a[href$="/group/"],
+        a[href$="/cluster/"],
+        a[href$="/instance-pool/"],
+        a[href$="/secret/"],
+        a[href$="/repo/"],
+        a[href$="/sql-warehouse/"],
+        a[href$="/sql-warehouse-permission/"],
+        a[href$="/workspace-conf/"],
+        a[href$="/workspace-setting/"]
+      )
+  )
+  > label.md-nav__link::before {
+  flex-shrink: 0;
+  width: 0.9rem;
+  height: 0.9rem;
+  content: "";
+  background-color: currentcolor;
+  -webkit-mask: var(--mdx-group-icon) center / contain no-repeat;
+  mask: var(--mdx-group-icon) center / contain no-repeat;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Reference pages                                                          */
+/* ------------------------------------------------------------------------ */
+
+/* The list of operations under the type name. The commas stay in the
+   Markdown, for readers on GitHub, and are hidden here. */
+.md-typeset .capabilities {
+  font-size: 0;
+}
+
+.md-typeset .capabilities code {
+  display: inline-block;
+  margin: 0 0.4rem 0.4rem 0;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.62rem;
+  font-weight: 500;
+  color: var(--md-accent-fg-color);
+  background-color: var(--md-accent-fg-color--transparent);
+  border-radius: 1rem;
+}
+
+/* Property names must not break in the middle of a word. */
+.md-typeset table:not([class]) td:first-child code {
+  word-break: normal;
+  white-space: nowrap;
+}
+
+.md-typeset table:not([class]) {
+  border-radius: 0.4rem;
 }

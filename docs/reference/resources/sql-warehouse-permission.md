@@ -5,6 +5,9 @@ instance is identified by the warehouse plus exactly one principal.
 
 Type: `LibreDsc.Databricks/SqlWarehousePermission`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -34,8 +37,6 @@ the principal with exactly one of `user_name`, `group_name`, or
 not its display name.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. `set` applies
 the permission for the named principal only and leaves other principals'

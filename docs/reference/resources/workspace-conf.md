@@ -8,6 +8,9 @@ For the newer typed settings API, use [WorkspaceSetting][01] instead.
 
 Type: `LibreDsc.Databricks/WorkspaceConf`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -43,8 +46,6 @@ Common keys:
 | `enableDeprecatedClusterNamedInitScripts` | Enable deprecated cluster-named init scripts.   |
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 

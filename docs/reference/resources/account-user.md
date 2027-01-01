@@ -10,6 +10,9 @@ workspace, use [User][01].
 
 Type: `LibreDsc.Databricks/AccountUser`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -40,8 +43,6 @@ Complex values are objects with `value` (required), and optional `display`,
 `entitlements` property; entitlements are assigned per workspace.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, for the same reason as [User][01]:
 SCIM complex values carry server-populated fields that literal comparison

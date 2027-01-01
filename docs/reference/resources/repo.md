@@ -6,6 +6,9 @@ branch.
 
 Type: `LibreDsc.Databricks/Repo`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -43,8 +46,6 @@ separately in the workspace. This resource does not manage them.
 `head_commit_id` and `id` are marked `readOnly` in the resource schema.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. Lookup and
 export tolerate workspace shards that report Git folders as directory

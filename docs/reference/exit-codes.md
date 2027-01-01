@@ -1,3 +1,7 @@
+---
+icon: lucide/list-ordered
+---
+
 # Exit codes
 
 The `dsc-databricks` binary reports the outcome of every operation through

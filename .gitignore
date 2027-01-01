@@ -18,8 +18,9 @@ output/
 # Dependency directories
 vendor/
 
-# MkDocs build output
+# Documentation build output and cache
 site/
+.cache/
 
 # Go workspace file
 go.work

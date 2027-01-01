@@ -5,6 +5,9 @@ secrets, stored in the Databricks-backed secret store.
 
 Type: `LibreDsc.Databricks/SecretScope`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -25,8 +28,6 @@ Type: `LibreDsc.Databricks/SecretScope`
 `backend_type` is marked `readOnly` in the resource schema.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`. It also settles `_exist: false`: a
 scope that is declared absent and does not exist is in the desired state,

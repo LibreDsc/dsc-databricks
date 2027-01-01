@@ -1,3 +1,7 @@
+---
+icon: lucide/variable
+---
+
 # Environment variables
 
 The resources read configuration exclusively from environment variables and

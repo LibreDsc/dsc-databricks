@@ -5,6 +5,7 @@
 ### Notable Changes
 
 - The reference documentation links to the official DSC command line reference instead of showing `dsc` commands in code blocks.
+- The documentation site is built with Zensical instead of Material for MkDocs, with a new look, resources grouped by area in the navigation, and the operations of each resource at the top of its page.
 
 ### Bug Fixes
 

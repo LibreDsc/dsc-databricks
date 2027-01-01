@@ -10,6 +10,9 @@ inside a single workspace, use [ServicePrincipal][01].
 
 Type: `LibreDsc.Databricks/AccountServicePrincipal`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -49,8 +52,6 @@ several service principals share one, the first match is used. To rename a
 service principal, pass its `id` together with the new `display_name`.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, for the same reason as
 [AccountUser][02]: SCIM complex values carry server-populated fields that

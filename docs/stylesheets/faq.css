@@ -2,7 +2,7 @@
 
    The questions are authored as a custom `faq` admonition type, so
    pymdownx.details renders each one as <details class="faq"> with the
-   question in <summary>. Material styles that as a coloured note block with
+   question in <summary>. The theme styles that as a coloured note block with
    a thick left rule; the rules below turn it into a flat, rounded card that
    reads as a list of questions rather than a stack of admonitions.
 
@@ -13,20 +13,20 @@
   /* mdi/help-circle-outline, the marker in front of every question. */
   --md-admonition-icon--faq: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2M12 2A10 10 0 0 0 2 12a10 10 0 0 0 10 10 10 10 0 0 0 10-10A10 10 0 0 0 12 2m0 18a8 8 0 0 1-8-8 8 8 0 0 1 8-8 8 8 0 0 1 8 8 8 8 0 0 1-8 8m0-14a4 4 0 0 0-4 4h2a2 2 0 0 1 2-2 2 2 0 0 1 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5a4 4 0 0 0-4-4Z"/></svg>');
 
-  --faq-accent: #0e7c86;
-  --faq-border: rgba(14, 124, 134, 0.22);
-  --faq-border-hover: rgba(14, 124, 134, 0.55);
-  --faq-surface: rgba(14, 124, 134, 0.02);
-  --faq-summary-open: rgba(14, 124, 134, 0.07);
-  --faq-shadow: 0 0.1rem 0.5rem rgba(14, 124, 134, 0.14);
+  --faq-accent: #0a6f69;
+  --faq-border: rgba(10, 111, 105, 0.22);
+  --faq-border-hover: rgba(10, 111, 105, 0.55);
+  --faq-surface: rgba(10, 111, 105, 0.02);
+  --faq-summary-open: rgba(10, 111, 105, 0.07);
+  --faq-shadow: 0 0.1rem 0.5rem rgba(10, 111, 105, 0.14);
 }
 
 [data-md-color-scheme="slate"] {
-  --faq-accent: #35c8bb;
-  --faq-border: rgba(53, 200, 187, 0.24);
-  --faq-border-hover: rgba(53, 200, 187, 0.6);
-  --faq-surface: rgba(53, 200, 187, 0.03);
-  --faq-summary-open: rgba(53, 200, 187, 0.1);
+  --faq-accent: #62dccf;
+  --faq-border: rgba(98, 220, 207, 0.24);
+  --faq-border-hover: rgba(98, 220, 207, 0.6);
+  --faq-surface: rgba(98, 220, 207, 0.03);
+  --faq-summary-open: rgba(98, 220, 207, 0.1);
   --faq-shadow: 0 0.1rem 0.5rem rgba(0, 0, 0, 0.35);
 }
 
@@ -57,7 +57,7 @@
   box-shadow: var(--faq-shadow);
 }
 
-/* Material rings a focused block in its default admonition blue; keep the
+/* The theme rings a focused block in its default admonition blue; keep the
    ring but tint it to match the card. Declared after the [open] rule, which
    it ties with on specificity. */
 .md-typeset details.faq:focus-within {

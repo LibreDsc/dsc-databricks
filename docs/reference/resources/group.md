@@ -6,6 +6,9 @@ service principals, and other groups, and is the usual target for
 
 Type: `LibreDsc.Databricks/Group`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -35,8 +38,6 @@ Complex values are objects with `value` (required), and optional `display`,
 the ID from [User][01] or [ServicePrincipal][02] first.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, because SCIM returns members and
 entitlements with server-populated `display` and `$ref` fields that literal

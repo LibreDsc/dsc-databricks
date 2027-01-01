@@ -5,6 +5,9 @@ cluster of the workspace when the cluster starts.
 
 Type: `LibreDsc.Databricks/GlobalInitScript`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -47,8 +50,6 @@ you leave them out. `enabled` is always applied, so state it in every
 document that manages the script.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 

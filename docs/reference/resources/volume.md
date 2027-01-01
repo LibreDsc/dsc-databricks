@@ -6,6 +6,9 @@ combination of `catalog_name`, `schema_name`, and `name`.
 
 Type: `LibreDsc.Databricks/Volume`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -46,8 +49,6 @@ Changing either means deleting and recreating the volume, which for a
 `MANAGED` volume destroys its data.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`.
 

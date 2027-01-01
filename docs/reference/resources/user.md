@@ -8,6 +8,9 @@ To manage users at the account level rather than in a single workspace, use
 
 Type: `LibreDsc.Databricks/User`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -39,8 +42,6 @@ Complex values are objects with `value` (required), and optional `display`,
 `type`, and `primary`.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The resource implements a native `test`, because the SCIM API returns
 complex values with server-populated fields that a literal comparison would

@@ -16,6 +16,9 @@ federation enabled.
 
 Type: `LibreDsc.Databricks/WorkspaceAssignment`
 
+`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -99,8 +102,6 @@ The change does not apply to Azure Government workspaces. See
 [Migrate workspace entitlement control][05] for the details.
 
 ## Capabilities
-
-`get`, `set`, `test`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 The native `test` compares the permission list as a set: the same
 permissions in a different order, or listed twice, are in the desired state.

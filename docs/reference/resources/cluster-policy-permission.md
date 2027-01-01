@@ -9,6 +9,9 @@ compute policy list. Declare the permission next to the
 
 Type: `LibreDsc.Databricks/ClusterPolicyPermission`
 
+`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
+{ .capabilities }
+
 ## Syntax
 
 ```json
@@ -42,8 +45,6 @@ admins inherit their permission on every policy: `get` reports such a
 principal with `_exist: false`, and `export` leaves it out.
 
 ## Capabilities
-
-`get`, `set`, `delete`, `export`, `setWhatIf`, `deleteWhatIf`.
 
 No native `test`. The DSC engine synthesizes it from `get`. `set` applies
 the permission for the named principal only and leaves other principals'
