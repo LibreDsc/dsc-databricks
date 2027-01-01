@@ -1,32 +1,48 @@
-/* Landing page styles for dsc-databricks.
+/* Landing page styles for dsc-databricks, loaded only by overrides/home.html.
 
-   Ported by hand from the parallax landing page of Material for MkDocs
-   (src/templates/assets/stylesheets/home/**, MIT, Martin Donath). That page
-   was authored in SCSS and removed upstream in 9.7.0; the rules below are the
-   plain-CSS equivalent with px2rem(N) resolved as N/20 rem, px2em(N) as
-   N/16 em, and the break-*-device() mixins expanded into media queries.
+   The hero, the examples and the footer are dark in both color schemes, so
+   their colors are fixed. The sections in between follow the reader's scheme
+   through the custom properties below. */
 
-   Loaded only on the home page, through overrides/home.html. */
+.mdx-home {
+  --mdx-bg: #fff;
+  --mdx-bg-soft: #f1f6f6;
+  --mdx-fg: #172124;
+  --mdx-fg-muted: #48575a;
+  --mdx-line: #cdd8d9;
+  --mdx-code-bg: #dfe9e9;
+  --mdx-link: #0a6f69;
+  --mdx-dark: #071013;
+  --mdx-dark-fg: #c0cdcf;
+  --mdx-teal: #48ded0;
+
+  color: var(--mdx-fg);
+  background-color: var(--mdx-bg);
+}
+
+[data-md-color-scheme="slate"] .mdx-home {
+  --mdx-bg: #0a1113;
+  --mdx-bg-soft: #0f191c;
+  --mdx-fg: #e4ecec;
+  --mdx-fg-muted: #9fb0b3;
+  --mdx-line: #26363a;
+  --mdx-code-bg: #1b2a2e;
+  --mdx-link: #62dccf;
+}
 
 /* ------------------------------------------------------------------------ */
 /* Theme chrome                                                             */
 /* ------------------------------------------------------------------------ */
 
-/* The landing page renders its own content inside the hero block, so the
-   regular content column and both sidebars are dead weight. */
+/* The page is rendered above the content column, which is empty. The primary
+   sidebar stays on small screens, where it is the navigation drawer. */
 .md-main__inner {
   margin: 0;
 }
 
 .md-main__inner > .md-content,
-.md-main__inner > .md-sidebar--secondary {
+.md-sidebar--secondary {
   display: none;
-}
-
-@media screen and (min-width: 60em) {
-  .md-sidebar--secondary {
-    display: none;
-  }
 }
 
 @media screen and (min-width: 76.25em) {
@@ -35,675 +51,525 @@
   }
 }
 
-/* The header floats transparently over the hero image and only gains a
-   background once the reader scrolls past the first group. home.js toggles
-   md-header--shadow. */
-.md-header:not(.md-header--shadow) {
+/* The header floats over the hero. home.js sets .mdx-scrolled. */
+.md-header {
   color: #fff;
   background-color: transparent;
+  box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  transition:
-    background-color 125ms,
-    transform 125ms cubic-bezier(0.1, 0.7, 0.1, 1),
-    box-shadow 0ms;
+  transition: background-color 200ms;
 }
 
-/* The theme colors the title and the search box for a light header. */
-.md-header:not(.md-header--shadow) :is(.md-header__title, .md-search__button) {
+.mdx-scrolled .md-header {
+  background-color: rgba(4, 9, 11, 0.93);
+  -webkit-backdrop-filter: blur(0.5rem);
+  backdrop-filter: blur(0.5rem);
+}
+
+/* The theme colors the title and the search box for the page background. */
+.md-header :is(.md-header__title, .md-search__button) {
   color: #fff;
 }
 
-.md-header:not(.md-header--shadow) .md-search__button {
+.md-header .md-search__button,
+.md-header .md-search__button::after {
   background-color: rgba(255, 255, 255, 0.14);
 }
 
-/* The magnifier and the keyboard shortcut. */
-.md-header:not(.md-header--shadow) .md-search__button::before {
+.md-header .md-search__button:is(:focus, :hover) {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.md-header .md-search__button::before {
   background-color: #fff;
 }
 
-.md-header:not(.md-header--shadow) .md-search__button::after {
-  background-color: rgba(255, 255, 255, 0.16);
-}
-
-.md-header--shadow {
-  transition:
-    background-color 250ms,
-    transform 250ms cubic-bezier(0.1, 0.7, 0.1, 1),
-    box-shadow 250ms;
-}
-
-/* Tabs are rendered inside the hero, so they sit on top of the imagery. */
-[data-md-color-primary] .md-tabs {
-  position: absolute;
-  top: 2.4rem;
-  background-color: transparent;
-}
-
-.md-content__inner {
-  padding: 5.2rem 0;
-  margin-bottom: 0;
-}
-
-.md-content__inner::before {
-  display: none;
-}
-
-.md-content header {
-  display: block;
-  transition: opacity 750ms;
-}
-
-.js .md-content header[hidden] {
-  opacity: 0;
-}
-
 /* ------------------------------------------------------------------------ */
-/* Typography                                                               */
+/* Shared                                                                   */
 /* ------------------------------------------------------------------------ */
 
-.mdx-parallax .md-typeset {
-  color: var(--md-typeset-color);
-}
-
-.mdx-parallax .md-typeset h2 {
-  margin-top: 0.175em;
-  font-weight: 700;
-}
-
-.mdx-parallax .md-typeset h2 + h3 {
-  margin-top: -0.8em;
-  font-size: 1em;
-}
-
-.mdx-parallax .md-typeset :target {
-  --md-scroll-margin: 5.2rem;
-}
-
-/* Buttons follow the teal palette from extra.css rather than the hardcoded
-   pink of the upstream page. */
-.mdx-parallax .md-typeset .md-button {
-  margin-top: 0.5rem;
-  margin-right: 0.5rem;
-  color: var(--md-primary-bg-color);
-  background-color: var(--md-accent-fg-color);
-  border-width: 0;
-}
-
-/* The accent is a light teal on the dark sections, so its label is dark. */
-.mdx-parallax__group[data-md-color-scheme="slate"]
-  .md-typeset
-  .md-button:not(.md-button--secondary) {
-  color: #0a1113;
-}
-
-.mdx-parallax .md-typeset .md-button--secondary {
-  background-color: transparent;
-  box-shadow: inset 0 0 0 0.05rem currentcolor;
-}
-
-.mdx-parallax .md-typeset .md-button:is(:focus, :hover) {
-  color: var(--md-primary-bg-color);
-  background-color: var(--md-primary-fg-color--light);
-}
-
-/* ------------------------------------------------------------------------ */
-/* Parallax                                                                 */
-/* ------------------------------------------------------------------------ */
-
-:root {
-  --md-parallax-perspective: 2.5rem;
-}
-
-.mdx-parallax {
-  width: 100vw;
-  height: 100vh;
-  margin-top: -2.4rem;
-  overflow: hidden auto;
-  overscroll-behavior-y: none;
-  perspective: var(--md-parallax-perspective);
-  scroll-behavior: smooth;
-}
-
-.mdx-parallax__group {
-  position: relative;
-  display: block;
-  color: var(--md-typeset-color);
-  background-color: var(--md-default-bg-color);
-  transform-style: preserve-3d;
-}
-
-/* The first group holds the hero and must be taller than the viewport so the
-   layers have somewhere to travel. */
-.mdx-parallax__group:first-child {
-  height: 140vh;
-  background-color: transparent;
-
-  /* Reduces GPU pressure by scoping layout/paint to this subtree. WebKit
-     miscalculates element size under `scale`, so Safari opts out below. */
-  contain: strict;
-}
-
-.safari .mdx-parallax__group:first-child {
-  contain: none;
-}
-
-.ff-hack .mdx-parallax__group:first-child {
-  contain: initial !important;
-}
-
-/* vw and vh cannot be divided in CSS, so the aspect ratio of the hero group
-   is stepped through media queries instead. */
-@media (min-width: 125vh) {
-  .mdx-parallax__group:first-child {
-    height: 120vw;
-  }
-}
-
-@media (min-width: 137.5vh) {
-  .mdx-parallax__group:first-child {
-    height: 125vw;
-  }
-}
-
-@media (min-width: 150vh) {
-  .mdx-parallax__group:first-child {
-    height: 130vw;
-  }
-}
-
-@media (min-width: 162.5vh) {
-  .mdx-parallax__group:first-child {
-    height: 135vw;
-  }
-}
-
-@media (min-width: 175vh) {
-  .mdx-parallax__group:first-child {
-    height: 140vw;
-  }
-}
-
-@media (min-width: 187.5vh) {
-  .mdx-parallax__group:first-child {
-    height: 145vw;
-  }
-}
-
-@media (min-width: 200vh) {
-  .mdx-parallax__group:first-child {
-    height: 150vw;
-  }
-}
-
-.mdx-parallax__group:last-child {
-  background-color: var(--md-default-bg-color);
-}
-
-/* Each layer is pushed back on the z axis in proportion to its depth and
-   scaled up to compensate for the perspective shrink. Deeper layers travel
-   less per scrolled pixel, which is the whole effect. */
-.mdx-parallax__layer {
-  position: absolute;
-  top: 0;
-  z-index: calc(10 - var(--md-parallax-depth, 0));
-  width: 100vw;
-  height: max(120vh, 100vw);
-  pointer-events: none;
-  transform:
-    translateZ(
-      calc(var(--md-parallax-perspective) * var(--md-parallax-depth) * -1)
-    )
-    scale(calc(var(--md-parallax-depth) + 1));
-  transform-origin: 50vw 50vh;
-}
-
-/* object-fit rather than srcset/sizes, so a single asset covers every
-   viewport shape. */
-.mdx-parallax__image {
-  position: absolute;
-  z-index: -1;
-  display: block;
+.mdx-width {
+  box-sizing: border-box;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: var(--md-image-position, 50%);
+  max-width: 61rem;
+  padding: 0 1rem;
+  margin: 0 auto;
 }
 
-.mdx-parallax__blend {
-  top: initial;
-  bottom: 0;
-  height: min(100vh, 100vw);
-  background-image: linear-gradient(
-    to bottom,
-    transparent,
-    var(--md-default-bg-color)
-  );
+.mdx-home :is(h1, h2, h3, p, ul, figure, pre) {
+  margin: 0;
+}
+
+.mdx-home :is(h1, h2, h3) {
+  font-weight: 700;
+  color: inherit;
+  text-wrap: balance;
+}
+
+.mdx-home h2 {
+  font-size: 2rem;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+.mdx-home p {
+  text-wrap: pretty;
+}
+
+.mdx-home :is(a, button):focus-visible {
+  outline: 0.1rem solid var(--mdx-teal);
+  outline-offset: 0.15rem;
+}
+
+.mdx-section {
+  padding: 4.8rem 0;
+}
+
+.mdx-section--dark,
+.mdx-footer {
+  color: var(--mdx-dark-fg);
+  background-color: var(--mdx-dark);
+}
+
+.mdx-section--dark :is(h2, h3),
+.mdx-footer h2 {
+  color: #fff;
+}
+
+.mdx-section--soft {
+  background-color: var(--mdx-bg-soft);
+}
+
+.mdx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.mdx-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 2.3rem;
+  padding: 0 1.2rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #04120f;
+  background-color: var(--mdx-teal);
+  border-radius: 1.15rem;
+  transition: background-color 125ms;
+}
+
+.mdx-button:hover {
+  background-color: #8aeee4;
+}
+
+.mdx-button--quiet {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(0.3rem);
+  backdrop-filter: blur(0.3rem);
+}
+
+.mdx-button--quiet:hover {
+  background-color: rgba(255, 255, 255, 0.24);
 }
 
 /* ------------------------------------------------------------------------ */
 /* Hero                                                                     */
 /* ------------------------------------------------------------------------ */
 
-@keyframes mdx-bounce {
-  0% {
-    transform: translateY(0) translateZ(0);
-  }
-
-  50% {
-    transform: translateY(-16px) translateZ(0);
-  }
-}
-
 .mdx-hero {
-  display: block;
-  height: inherit;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: max(36rem, min(100vh, 48rem));
+
+  /* Slides under the header. */
+  padding-top: 2.4rem;
+  margin-top: -2.4rem;
+  overflow: hidden;
+  color: #fff;
+  background-color: #020506;
 }
 
-.js .mdx-hero[hidden] > * {
-  opacity: 0;
-  transition: transform 0ms 100ms, opacity 100ms;
-  transform: translateY(16px);
-}
-
-/* Sticky plus a negative margin of the same height keeps the hero pinned for
-   one viewport without taking up flow. */
-.mdx-hero__scrollwrap {
-  position: sticky;
-  top: 0;
-  z-index: 9;
-  height: 100vh;
-  margin-bottom: -100vh;
-}
-
-.mdx-hero__inner {
+.mdx-hero__canvas,
+.mdx-hero__shade {
   position: absolute;
-  bottom: 3.2rem;
-  display: block;
+  inset: 0;
   width: 100%;
-  transition:
-    transform 400ms cubic-bezier(0.1, 0.7, 0.1, 1),
-    opacity 250ms;
-}
-
-@media screen and (max-width: 44.984375em) {
-  .mdx-hero__inner {
-    bottom: 6.4rem;
-  }
-}
-
-.mdx-hero__teaser {
-  max-width: 27rem;
-  margin: 0 0.8rem;
-  color: var(--md-primary-bg-color);
-
-  /* Promotes the teaser to its own layer, which stops it jittering while the
-     layers behind it move. */
-  backface-visibility: hidden;
-}
-
-.mdx-hero__teaser h1 {
-  margin-bottom: 0;
-  font-weight: 700;
-  color: inherit;
-}
-
-/* White text over photography needs a shadow to stay readable, but a shadow
-   on the buttons looks wrong. */
-.mdx-hero__teaser :not(.md-button) {
-  text-shadow: 0 0 0.2rem rgba(33, 29, 45, 0.8);
-}
-
-.mdx-hero__more {
-  position: absolute;
-  bottom: -2.4rem;
-  left: 50%;
-  display: block;
-  margin-left: -0.6rem;
-  text-align: center;
-  pointer-events: none;
-  animation: mdx-bounce 2000ms infinite cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.mdx-hero__more svg {
-  width: 1.2rem;
-  height: 1.2rem;
-  fill: rgb(255, 255, 255);
-}
-
-/* ------------------------------------------------------------------------ */
-/* Expect — the feature grid                                                */
-/* ------------------------------------------------------------------------ */
-
-.mdx-expect {
-  margin: 2.4rem 0;
-}
-
-.mdx-expect__list {
-  display: flex;
-  flex-flow: row wrap;
-  gap: 1.6rem;
-  padding: 0;
-  list-style: none;
-}
-
-.mdx-expect__item {
-  display: flex;
-  flex: 1 0 48%;
-  gap: 0.6rem;
-  margin: 0;
-  transition:
-    transform 750ms cubic-bezier(0.075, 0.85, 0.175, 1),
-    opacity 750ms;
-}
-
-.mdx-expect__item:nth-child(1) {
-  transition-delay: 200ms;
-}
-
-.mdx-expect__item:nth-child(2) {
-  transition-delay: 275ms;
-}
-
-.mdx-expect__item:nth-child(3) {
-  transition-delay: 350ms;
-}
-
-.mdx-expect__item:nth-child(4) {
-  transition-delay: 425ms;
-}
-
-.mdx-expect__item:nth-child(5) {
-  transition-delay: 500ms;
-}
-
-.mdx-expect__item:nth-child(6) {
-  transition-delay: 575ms;
-}
-
-.js .mdx-expect__item[hidden] {
-  opacity: 0;
-  transform: translate(-0.8rem, 0.4rem);
-}
-
-.js .mdx-expect__item[hidden]:nth-child(2n) {
-  transform: translate(0.8rem, 0.4rem);
-}
-
-.mdx-expect__icon {
-  flex-shrink: 0;
-  width: 2.2rem;
-  height: 2.2rem;
-  padding: 0.4rem;
-  background-color: var(--md-default-fg-color--lightest);
-  border-radius: 100%;
-  fill: currentcolor;
-}
-
-.mdx-expect__description > :last-child {
-  margin-bottom: 0;
-}
-
-@media screen and (max-width: 76.234375em) {
-  .mdx-expect__description > :last-child {
-    margin-left: -2.8rem;
-  }
-}
-
-/* ------------------------------------------------------------------------ */
-/* Spotlight                                                                */
-/* ------------------------------------------------------------------------ */
-
-.mdx-spotlight {
-  margin: 2em 0;
-}
-
-.mdx-spotlight__feature {
-  display: flex;
-  flex: 1 0 48%;
-  flex-flow: row nowrap;
-  gap: 3.2rem;
-  margin: 0 0 3.2rem;
-}
-
-@media screen and (max-width: 59.984375em) {
-  .mdx-spotlight__feature {
-    flex-direction: column;
-    gap: 0;
-  }
-}
-
-/* Alternate the side the terminal sits on. */
-@media screen and (min-width: 60em) {
-  .mdx-spotlight__feature:nth-child(2n + 1) {
-    flex-direction: row-reverse;
-  }
-}
-
-.mdx-spotlight__feature:last-child {
-  margin-bottom: 1em;
-}
-
-/* Upstream shows product screenshots here. This page shows real command
-   output instead, so the media slot is a terminal pane rather than an img. */
-.mdx-spotlight__terminal {
-  flex-shrink: 0;
-  width: 25rem;
-  max-width: 100%;
-  overflow-x: auto;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #1c2b30;
-  border-radius: 0.2rem;
-  box-shadow:
-    0 0.2rem 0.5rem rgba(0, 0, 0, 0.05),
-    0 0 0.05rem rgba(0, 0, 0, 0.1);
-  transition:
-    transform 750ms 125ms cubic-bezier(0.075, 0.85, 0.175, 1),
-    opacity 750ms 125ms;
-}
-
-@media screen and (max-width: 59.984375em) {
-  .mdx-spotlight__terminal {
-    margin-inline: auto;
-  }
-}
-
-.mdx-spotlight__terminal-title {
-  display: flex;
-  gap: 0.3rem;
-  align-items: center;
-  padding: 0.4rem 0.6rem;
-  font-size: 0.6rem;
-  color: rgba(255, 255, 255, 0.55);
-  background-color: rgba(255, 255, 255, 0.06);
-}
-
-.mdx-spotlight__terminal-title::before {
-  flex-shrink: 0;
-  width: 0.4rem;
-  height: 0.4rem;
-  content: "";
-  background-color: var(--md-accent-fg-color);
-  border-radius: 100%;
-}
-
-.mdx-spotlight__terminal pre {
-  padding: 0.6rem;
-  margin: 0;
-  font-family: var(--md-code-font-family, monospace);
-  font-size: 0.6rem;
-  line-height: 1.5;
-  color: inherit;
-}
-
-.mdx-spotlight__feature figcaption {
-  margin-top: 0.8rem;
-  transition:
-    transform 750ms 125ms cubic-bezier(0.075, 0.85, 0.175, 1),
-    opacity 750ms 125ms;
-}
-
-.js .mdx-spotlight__feature[hidden] > .mdx-spotlight__terminal {
-  opacity: 0;
-  transform: translateY(1.6rem);
-}
-
-.js .mdx-spotlight__feature[hidden] > figcaption {
-  opacity: 0;
-  transform: translateX(1.6rem);
-}
-
-.js .mdx-spotlight__feature[hidden]:nth-child(2n) > figcaption {
-  transform: translateX(-1.6rem);
-}
-
-/* ------------------------------------------------------------------------ */
-/* Coverage band                                                            */
-/* ------------------------------------------------------------------------ */
-
-.mdx-trust {
-  display: block;
-  transition:
-    transform 750ms 125ms cubic-bezier(0.075, 0.85, 0.175, 1),
-    opacity 750ms 125ms;
-}
-
-/* The prose stays in a readable column; the resource grid below spans the
-   full content width. */
-.mdx-trust > h3 {
-  max-width: 40rem;
-}
-
-.js .mdx-trust[hidden] {
-  opacity: 0;
-  transform: translateY(1.6rem);
-}
-
-/* A plain grid container rather than a list: the tiles are navigation, and
-   the anchors are the grid items. auto-fit rather than auto-fill, so they
-   stretch to fill the row instead of leaving a gap at the end. */
-.mdx-trust__list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-  gap: 0.4rem;
-  margin: 1.2rem 0;
-}
-
-.mdx-trust .mdx-trust__link {
-  display: flex;
-  gap: 0.4rem;
-  align-items: center;
   height: 100%;
-  padding: 0.4rem 0.6rem;
-  font-size: 0.7rem;
-  color: var(--md-default-fg-color);
-  background-color: var(--md-default-fg-color--lightest);
-  border-radius: 0.2rem;
+}
+
+/* Keeps the text readable where trails pass behind it. */
+.mdx-hero__shade {
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 31rem 19rem at 24% 76%,
+    rgba(3, 7, 9, 0.82),
+    rgba(3, 7, 9, 0) 100%
+  );
+}
+
+.mdx-hero .md-tabs {
+  position: relative;
+  color: #fff;
+  background-color: transparent;
+  border-bottom: 0.05rem solid rgba(255, 255, 255, 0.1);
+}
+
+.mdx-hero .md-tabs__item--active {
+  border-bottom-color: #fff;
+}
+
+.mdx-hero__content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: 1.6rem;
+}
+
+.mdx-hero h1 {
+  font-size: 3.1rem;
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+
+.mdx-hero p {
+  max-width: 26.5rem;
+  margin: 1.1rem 0 1.4rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: #e3ebec;
+}
+
+.mdx-hero__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  margin-top: 2.8rem;
+  font-family: var(--md-code-font-family);
+  font-size: 0.6rem;
+  color: #c3cfd1;
+}
+
+.mdx-hero__counts[hidden] {
+  display: none;
+}
+
+.mdx-hero__counts span {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.mdx-dot {
+  width: 0.35rem;
+  height: 0.35rem;
+  background-color: #fff;
+  border-radius: 50%;
+}
+
+.mdx-dot--drift {
+  background-color: #ff6848;
+}
+
+.mdx-dot--desired {
+  background-color: var(--mdx-teal);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Examples                                                                 */
+/* ------------------------------------------------------------------------ */
+
+.mdx-switch {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 1.8rem;
+}
+
+.mdx-switch[hidden],
+.mdx-example[hidden] {
+  display: none;
+}
+
+.mdx-switch button {
+  height: 2.2rem;
+  padding: 0 1rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--mdx-dark-fg);
+  cursor: pointer;
+  border-radius: 0.4rem;
   transition:
     color 125ms,
     background-color 125ms;
 }
 
-.mdx-trust .mdx-trust__link:is(:focus, :hover) {
-  color: var(--md-accent-bg-color);
-  background-color: var(--md-accent-fg-color);
+.mdx-switch button:hover {
+  color: #fff;
 }
 
-.mdx-trust .mdx-trust__link svg {
+.mdx-switch button[aria-pressed="true"] {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.mdx-example {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.4rem 2.4rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+
+.mdx-example figure {
+  flex: 999 1 28rem;
+  min-width: 0;
+  overflow: hidden;
+  background-color: #0d191d;
+  border-radius: 0.6rem;
+  box-shadow: inset 0 0 0 0.05rem rgba(255, 255, 255, 0.07);
+}
+
+.mdx-example figcaption,
+.mdx-example pre {
+  font-family: var(--md-code-font-family);
+}
+
+.mdx-example figcaption {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.7rem 1rem;
+  font-size: 0.65rem;
+  color: #b9c7c9;
+  overflow-wrap: anywhere;
+  border-bottom: 0.05rem solid rgba(255, 255, 255, 0.07);
+}
+
+.mdx-example figcaption svg {
   flex-shrink: 0;
-  width: 0.9rem;
-  height: 0.9rem;
-  fill: currentcolor;
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.mdx-example pre {
+  box-sizing: border-box;
+  min-height: 16.5rem;
+  padding: 1rem;
+  overflow-x: auto;
+  font-size: 0.675rem;
+  line-height: 1.7;
+  color: #dbe5e6;
+}
+
+.mdx-example pre b {
+  font-weight: inherit;
+  color: #7fdfd3;
+}
+
+.mdx-example pre i {
+  font-style: normal;
+  color: #ffc08a;
+}
+
+.mdx-example__text {
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+
+.mdx-example h3 {
+  font-size: 1.2rem;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.mdx-example p {
+  margin: 0.7rem 0 1rem;
+  font-size: 0.8rem;
+  line-height: 1.65;
+}
+
+.mdx-example__text a {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--mdx-teal);
+}
+
+.mdx-example__text a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.15rem;
 }
 
 /* ------------------------------------------------------------------------ */
-/* Connect                                                                  */
+/* Resources and principles                                                 */
 /* ------------------------------------------------------------------------ */
 
-.mdx-content__column:last-child {
-  margin-top: 2.4rem;
+.mdx-lead {
+  max-width: 31rem;
+  padding-top: 0.7rem;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--mdx-fg-muted);
 }
 
-.mdx-content__column p:last-child {
-  margin-bottom: 0;
+.mdx-areas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 2.4rem 2rem;
+  margin-top: 2.6rem;
 }
 
-@media screen and (min-width: 60em) {
-  .mdx-content__inner {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 6.4rem;
-  }
-
-  .mdx-content__column {
-    margin-top: 0;
-  }
-
-  .mdx-content__column:first-child {
-    flex: 2 0;
-  }
-
-  .mdx-content__column:last-child {
-    flex: 1 0;
-    margin-top: 0;
-  }
+.mdx-area {
+  padding-top: 0.9rem;
+  border-top: 0.05rem solid var(--mdx-line);
 }
 
-.mdx-connect {
-  display: block;
-  transition:
-    transform 750ms 125ms cubic-bezier(0.075, 0.85, 0.175, 1),
-    opacity 750ms 125ms;
+.mdx-area h3 {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.8rem;
 }
 
-.js .mdx-connect[hidden] {
-  opacity: 0;
-  transform: translateY(1.6rem);
+.mdx-area svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--mdx-link);
 }
 
-.mdx-connect .mdx-connect__link {
-  display: block;
-  color: var(--md-default-fg-color);
+.mdx-area ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.9rem;
+  padding: 0;
+  margin-top: 0.6rem;
+  list-style: none;
 }
 
-.mdx-connect .mdx-connect__link span {
-  margin-right: 0.2rem;
+.mdx-area a {
+  display: inline-block;
+  font-family: var(--md-code-font-family);
+  font-size: 0.7rem;
+  line-height: 1.6rem;
+  color: var(--mdx-fg-muted);
 }
 
-.mdx-connect .mdx-connect__link svg {
-  width: 0.9rem;
-  height: 0.9rem;
-  vertical-align: -0.125em;
-  fill: currentcolor;
+.mdx-area a:is(:focus, :hover) {
+  color: var(--mdx-link);
+  text-decoration: underline;
+  text-underline-offset: 0.15rem;
+}
+
+.mdx-principles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+  gap: 2.2rem 3.2rem;
+}
+
+.mdx-principles h3 {
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+}
+
+.mdx-principles p {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  line-height: 1.65;
+  color: var(--mdx-fg-muted);
+}
+
+.mdx-principles code {
+  padding: 0.1rem 0.25rem;
+  font-family: var(--md-code-font-family);
+  font-size: 0.7rem;
+  background-color: var(--mdx-code-bg);
+  border-radius: 0.2rem;
 }
 
 /* ------------------------------------------------------------------------ */
-/* Reduced motion                                                           */
+/* Footer                                                                   */
 /* ------------------------------------------------------------------------ */
 
-@media (prefers-reduced-motion: reduce) {
-  .mdx-parallax {
-    scroll-behavior: auto;
-    perspective: none;
+.mdx-footer {
+  padding: 3.6rem 0 1.6rem;
+  font-size: 0.75rem;
+}
+
+.mdx-footer__call {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.6rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mdx-footer h2 {
+  margin-bottom: 0.4rem;
+  font-size: 1.4rem;
+}
+
+.mdx-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.4rem;
+  padding-top: 1rem;
+  margin-top: 2.8rem;
+  border-top: 0.05rem solid rgba(255, 255, 255, 0.1);
+}
+
+.mdx-footer__links a {
+  font-size: 0.7rem;
+  line-height: 2.2rem;
+}
+
+.mdx-footer__links a:hover {
+  color: #fff;
+}
+
+.mdx-footer .md-copyright {
+  width: auto;
+  padding: 0;
+  margin: 0.4rem 0 0;
+  font-size: 0.64rem;
+}
+
+.mdx-footer :is(.md-copyright, .md-copyright__highlight) {
+  color: #93a4a7;
+}
+
+.mdx-footer .md-copyright a {
+  color: var(--mdx-dark-fg);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Small screens                                                            */
+/* ------------------------------------------------------------------------ */
+
+@media screen and (max-width: 47.984375em) {
+  .mdx-hero {
+    min-height: 38rem;
   }
 
-  .mdx-parallax__layer {
-    transform: none;
+  .mdx-hero h1 {
+    font-size: 2.2rem;
   }
 
-  .mdx-hero__more {
-    animation: none;
+  .mdx-hero .md-tabs {
+    display: none;
   }
 
-  .js .mdx-hero[hidden] > *,
-  .js .mdx-expect__item[hidden],
-  .js .mdx-spotlight__feature[hidden] > .mdx-spotlight__terminal,
-  .js .mdx-spotlight__feature[hidden] > figcaption,
-  .js .mdx-trust[hidden],
-  .js .mdx-connect[hidden] {
-    opacity: 1;
-    transition: none;
-    transform: none;
+  .mdx-home .mdx-section > .mdx-width > h2 {
+    font-size: 1.6rem;
+  }
+
+  .mdx-section {
+    padding: 3.4rem 0;
   }
 }

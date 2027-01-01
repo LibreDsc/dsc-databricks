@@ -333,7 +333,8 @@ capability methods (incl. `SetWhatIf` + projection helpers and
 a WhatIf context) → unit tests for pure helpers and projections → reference
 page in `docs/reference/resources/` (operations listed under `Type:` with
 `{ .capabilities }`), listed under its group in the `mkdocs.yml` nav, the table
-in `docs/reference/index.md`, and the home page grid in `overrides/home.html`
+in `docs/reference/index.md`, and the same group on the home page
+(`overrides/home.html`)
 → update `NEXT_CHANGELOG.md`.
 
 ## When to Implement `Testable`
