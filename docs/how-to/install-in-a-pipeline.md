@@ -11,10 +11,11 @@ All versions are pinned, so a new release never changes your pipeline
 unannounced. The checksum published with the release verifies the
 `dsc-databricks` download.
 
-!!! warning "Use engine version 3.4.0-preview.5 or later"
+!!! warning "Version 0.9.0 needs DSC 3.4.0-preview.5 or later"
 
     Older engines, including 3.3.0, skip the manifests of `dsc-databricks`
-    0.9.0 without an error, and then list no Databricks resources.
+    0.9.0 without an error, and then list no Databricks resources. Later
+    releases of `dsc-databricks` work with DSC 3.2 and later.
 
 ## Store the credentials
 

@@ -68,13 +68,20 @@ rdk:
 
 ```go
 func main() {
+    newManager().Main()
+}
+
+func newManager() *dsc.Manager {
     m := dsc.NewManager("dsc-databricks",
-        dsc.WithDescription("Microsoft DSC v3 resources for Databricks"),
-        dsc.WithAuthor("LibreDsc"))
+        dsc.WithDescription("Microsoft DSC v3 resources for Databricks"))
     resources.RegisterAll(m)
-    m.Main()
+    return m
 }
 ```
+
+Do not add `dsc.WithAuthor`: DSC engines before 3.4.0-preview.5 do not know
+the `author` manifest field and skip every manifest that has it.
+`cmd/main_test.go` guards the allowed manifest fields.
 
 The rdk provides the full CLI surface:
 

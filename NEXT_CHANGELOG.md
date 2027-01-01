@@ -15,6 +15,7 @@
 
 ### Bug Fixes
 
+- The resources work again with DSC 3.2, 3.3 and the first 3.4 previews. The manifests of v0.9.0 had an `author` field that engines before 3.4.0-preview.5 reject, so those engines listed no Databricks resources.
 - The home page of the documentation site now lists every resource. Twelve resources added in recent releases were missing from the grid.
 
 ### Dependency Updates
