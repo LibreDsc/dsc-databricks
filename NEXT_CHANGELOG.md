@@ -4,11 +4,13 @@
 
 ### Notable Changes
 
+- On macOS and Linux, `dsc-databricks` can be installed with Homebrew: `brew install LibreDsc/dsc/dsc-databricks`. The formula also installs the resource manifests, and every release updates it.
 - The reference documentation links to the official DSC command line reference instead of showing `dsc` commands in code blocks.
 - The documentation site is built with Zensical instead of Material for MkDocs, with a new look, resources grouped by area in the navigation, and the operations of each resource at the top of its page.
 - The home page of the documentation site is redesigned, with an animation of settings that drift in and settle into their declared state.
 - The documentation now highlights drift and desired state, groups resources in tinted cards, and offers copyable examples and color-coded operation badges.
 - The documentation uses a database with a checkmark as its logo and browser tab icon.
+- Six diagrams explain manifest discovery, repeated sets, secret dependencies, what-if results, managed storage and `_exist`.
 
 ### Bug Fixes
 
