@@ -60,6 +60,8 @@ func clusterPolicyPermissionConfig() dsc.ResourceConfig {
 		Tags:        []string{"databricks", "clusterpolicy", "permissions", "compute"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
 		ExitCodes:   databricksExitCodes(),
+		// Permission covers cluster policies too and is the recommended one.
+		DeprecationMessage: permissionDeprecationMessage(clusterPolicyPermissionObjectType, "policy_id", "policy_name"),
 		// Export walks every policy and ignores its filter argument, so the
 		// engine filters the results.
 		ExportFilter: dsc.ExportFilterEngine,

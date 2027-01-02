@@ -39,7 +39,7 @@ Complex values are objects with `value` (required), and optional `display`,
 `type`, and `primary`.
 
 Note that `application_id` is the identifier used elsewhere: [Grant][02] and
-[SqlWarehousePermission][03] both take the application ID as the principal,
+[Permission][03] both take the application ID as the principal,
 not the display name.
 
 ## Capabilities
@@ -87,12 +87,12 @@ Pass the instance as `--input` to [dsc resource set][23].
 
 - [Group][01]
 - [Grant][02]
-- [SqlWarehousePermission][03]
+- [Permission][03]
 
 <!-- Link references -->
 [01]: group.md
 [02]: grant.md
-[03]: sql-warehouse-permission.md
+[03]: permission.md
 [23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
 [25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
 [26]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/export.md

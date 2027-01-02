@@ -5,9 +5,10 @@ any object type the permissions API accepts: jobs, pipelines, clusters,
 instance pools, serving endpoints, notebooks, and more. An instance is
 identified by the object plus exactly one principal.
 
-For a cluster policy or a SQL warehouse you can also use
-[ClusterPolicyPermission][01] or [SqlWarehousePermission][02], which find
-the object by name. This resource takes the object's identifier.
+Use this resource for cluster policies and SQL warehouses too. It replaces
+[ClusterPolicyPermission][01] and [SqlWarehousePermission][02], which are
+deprecated. Like those two, it finds a policy or a warehouse by name. Every
+other object type needs its identifier.
 
 Type: `LibreDsc.Databricks/Permission`
 
@@ -31,12 +32,19 @@ Type: `LibreDsc.Databricks/Permission`
 | Name                     | Type    | Required | Description                                                                        |
 |--------------------------|---------|----------|------------------------------------------------------------------------------------|
 | `object_type`            | string  | Yes      | Type of the object in the permissions API. See the list below.                     |
-| `object_id`              | string  | Yes      | Identifier of the object, such as a job ID or a cluster ID.                        |
+| `object_id`              | string  | No       | Identifier of the object, such as a job ID or a cluster ID.                        |
+| `object_name`            | string  | No       | Name of a cluster policy or SQL warehouse. Usable instead of `object_id`.          |
 | `user_name`              | string  | No       | User the permission applies to.                                                    |
 | `group_name`             | string  | No       | Group the permission applies to.                                                   |
 | `service_principal_name` | string  | No       | Application ID of the service principal the permission applies to.                 |
 | `permission_level`       | string  | No       | Level to grant, such as `CAN_VIEW` or `CAN_MANAGE`. Required for `set`.            |
 | `_exist`                 | boolean | No       | Whether the instance should exist. Default: `true`.                                |
+
+Identify the object with either `object_id` or `object_name`. The name works
+for the object types `cluster-policies` and `warehouses` only and has to be
+unique; any other type with an `object_name` is rejected. When both are set,
+`object_id` decides which object it is. `get` returns both after a lookup by
+name.
 
 Name the principal with exactly one of `user_name`, `group_name`, or
 `service_principal_name`. Use the application ID for a service principal,
@@ -73,6 +81,7 @@ may not manage the object, `get` fails instead.
 `export` needs to know the object: pass `object_type` and `object_id` as
 input and it returns every direct permission on that object. Add a principal
 or a `permission_level` to the input to keep only the entries that match.
+`export` does not look up an `object_name`.
 Without input it returns nothing, because the permissions API cannot list
 every object of every type. Each exported instance is named after the object
 and the principal, as in `jobs 1234 analysts`.
@@ -86,8 +95,10 @@ For example, pass this as `--input` to [dsc resource export][26]:
 }
 ```
 
-`setWhatIf` reads the object's permissions first, so it fails for an object
-that does not exist, as `set` does.
+`setWhatIf` predicts the permission for an `object_name` that does not exist
+yet, with an empty `object_id`, so a configuration document that creates a
+policy or a warehouse and grants the permission can be previewed as a whole.
+It fails for an `object_id` that does not exist. `set` fails in both cases.
 
 `deleteWhatIf` predicts a delete without performing it: run
 [dsc resource delete][25] with `--what-if`, or [dsc config set][31] with
@@ -111,12 +122,36 @@ resources:
       permission_level: CAN_MANAGE_RUN
 ```
 
-Apply the document with [dsc config set][31].
+Create a cluster policy and let a group use it, by the name of the policy:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: pinned runtime
+    type: LibreDsc.Databricks/ClusterPolicy
+    properties:
+      name: pinned-runtime
+      definition: |
+        {
+          "spark_version": { "type": "fixed", "value": "15.4.x-scala2.12" }
+        }
+  - name: data engineers may use pinned runtime
+    type: LibreDsc.Databricks/Permission
+    dependsOn:
+      - "[resourceId('LibreDsc.Databricks/ClusterPolicy', 'pinned runtime')]"
+    properties:
+      object_type: cluster-policies
+      object_name: pinned-runtime
+      group_name: data-engineers
+      permission_level: CAN_USE
+```
+
+Apply a document with [dsc config set][31].
 
 ## See also
 
-- [ClusterPolicyPermission][01]
-- [SqlWarehousePermission][02]
+- [ClusterPolicyPermission][01] (deprecated)
+- [SqlWarehousePermission][02] (deprecated)
 - [Group][03]
 - [ServicePrincipal][04]
 

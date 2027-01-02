@@ -204,6 +204,11 @@ Describe 'Databricks ClusterPolicy Resource' -Tag 'Databricks', 'ClusterPolicy' 
             $result.type | Should -Be 'LibreDsc.Databricks/ClusterPolicyPermission'
         }
 
+        It 'should be deprecated in favor of Permission' {
+            $result = dsc resource list LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
+            $result.deprecationMessage | Should -Match 'LibreDsc\.Databricks/Permission'
+        }
+
         It 'should report correct capabilities' {
             $result = dsc resource list LibreDsc.Databricks/ClusterPolicyPermission | ConvertFrom-Json
             $result.capabilities | Should -Contain 'get'

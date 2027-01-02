@@ -1,5 +1,11 @@
 # SqlWarehousePermission
 
+!!! warning "Deprecated"
+
+    Use [Permission][05] instead, with `object_type: warehouses`. This
+    resource keeps working, but DSC prints a warning each time you use it. See
+    [Migrate to Permission][06].
+
 Manages one principal's permission on one Databricks SQL warehouse. An
 instance is identified by the warehouse plus exactly one principal.
 
@@ -78,8 +84,45 @@ Give a group query access to a warehouse:
 
 Pass the instance as `--input` to [dsc resource set][23].
 
+## Migrate to Permission
+
+Set `object_type` to `warehouses` and rename two properties. Everything else
+stays the same:
+
+| This resource    | Permission    |
+|------------------|---------------|
+| `warehouse_id`   | `object_id`   |
+| `warehouse_name` | `object_name` |
+
+The permission in Databricks does not change, so there is nothing to delete
+first. For example:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: analytics warehouse
+    type: LibreDsc.Databricks/SqlWarehouse
+    properties:
+      name: analytics
+      cluster_size: 2X-Small
+      auto_stop_mins: 10
+  - name: data analysts may use analytics
+    type: LibreDsc.Databricks/Permission
+    dependsOn:
+      - "[resourceId('LibreDsc.Databricks/SqlWarehouse', 'analytics warehouse')]"
+    properties:
+      object_type: warehouses
+      object_name: analytics
+      group_name: data-analysts
+      permission_level: CAN_USE
+```
+
+One thing works differently: `export` returns the permissions of the one object
+you name by its identifier, not those of every warehouse in the workspace.
+
 ## See also
 
+- [Permission][05]
 - [SqlWarehouse][01]
 - [Group][02]
 - [ServicePrincipal][03]
@@ -88,6 +131,8 @@ Pass the instance as `--input` to [dsc resource set][23].
 [01]: sql-warehouse.md
 [02]: group.md
 [03]: service-principal.md
+[05]: permission.md
+[06]: #migrate-to-permission
 [23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md
 [25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
 [31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

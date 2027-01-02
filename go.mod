@@ -3,7 +3,7 @@ module github.com/LibreDsc/dsc-databricks
 go 1.26.0
 
 require (
-	github.com/LibreDsc/dsc-go-rdk v0.3.0
+	github.com/LibreDsc/dsc-go-rdk v0.3.1
 	github.com/databricks/sdk-go/accessmanagement v0.14.0
 	github.com/databricks/sdk-go/auth v0.8.0
 	github.com/databricks/sdk-go/clusterpolicies v0.16.0

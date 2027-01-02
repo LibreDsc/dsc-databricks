@@ -1,5 +1,11 @@
 # ClusterPolicyPermission
 
+!!! warning "Deprecated"
+
+    Use [Permission][05] instead, with `object_type: cluster-policies`. This
+    resource keeps working, but DSC prints a warning each time you use it. See
+    [Migrate to Permission][06].
+
 Manages one principal's permission on one Databricks cluster policy. An
 instance is identified by the policy plus exactly one principal.
 
@@ -99,8 +105,47 @@ resources:
 
 Apply the document with [dsc config set][31].
 
+## Migrate to Permission
+
+Set `object_type` to `cluster-policies` and rename two properties. Everything else
+stays the same:
+
+| This resource    | Permission    |
+|------------------|---------------|
+| `policy_id`      | `object_id`   |
+| `policy_name`    | `object_name` |
+
+The permission in Databricks does not change, so there is nothing to delete
+first. For example:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: pinned runtime
+    type: LibreDsc.Databricks/ClusterPolicy
+    properties:
+      name: pinned-runtime
+      definition: |
+        {
+          "spark_version": { "type": "fixed", "value": "15.4.x-scala2.12" }
+        }
+  - name: data engineers may use pinned runtime
+    type: LibreDsc.Databricks/Permission
+    dependsOn:
+      - "[resourceId('LibreDsc.Databricks/ClusterPolicy', 'pinned runtime')]"
+    properties:
+      object_type: cluster-policies
+      object_name: pinned-runtime
+      group_name: data-engineers
+      permission_level: CAN_USE
+```
+
+One thing works differently: `export` returns the permissions of the one object
+you name by its identifier, not those of every policy in the workspace.
+
 ## See also
 
+- [Permission][05]
 - [ClusterPolicy][01]
 - [Group][02]
 - [ServicePrincipal][03]
@@ -109,5 +154,7 @@ Apply the document with [dsc config set][31].
 [01]: cluster-policy.md
 [02]: group.md
 [03]: service-principal.md
+[05]: permission.md
+[06]: #migrate-to-permission
 [25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
 [31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md

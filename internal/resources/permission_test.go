@@ -46,9 +46,37 @@ func TestValidatePermission(t *testing.T) {
 			wantMessage: "object_type",
 		},
 		{
-			name:        "missing object id",
+			name:        "missing object id and name",
 			state:       PermissionState{ObjectType: "jobs", GroupName: "users", PermissionLevel: "CAN_VIEW"},
-			wantMessage: "object_id",
+			wantMessage: "object_id or object_name",
+		},
+		{
+			name:         "cluster policy by name",
+			state:        PermissionState{ObjectType: "cluster-policies", ObjectName: "pinned-runtime", GroupName: "users", PermissionLevel: "CAN_USE"},
+			wantIdentity: true,
+			wantSet:      true,
+		},
+		{
+			name:         "warehouse by name",
+			state:        PermissionState{ObjectType: "warehouses", ObjectName: "analytics", GroupName: "users", PermissionLevel: "CAN_USE"},
+			wantIdentity: true,
+			wantSet:      true,
+		},
+		{
+			name:         "id and name together, as get returns them",
+			state:        PermissionState{ObjectType: "warehouses", ObjectID: "abc", ObjectName: "analytics", GroupName: "users", PermissionLevel: "CAN_USE"},
+			wantIdentity: true,
+			wantSet:      true,
+		},
+		{
+			name:        "name on an object type without name lookup",
+			state:       PermissionState{ObjectType: "jobs", ObjectName: "nightly", GroupName: "users", PermissionLevel: "CAN_VIEW"},
+			wantMessage: "object_name is not supported for object_type jobs, only for cluster-policies and warehouses",
+		},
+		{
+			name:        "name next to an id on an object type without name lookup",
+			state:       PermissionState{ObjectType: "jobs", ObjectID: "123", ObjectName: "nightly", GroupName: "users", PermissionLevel: "CAN_VIEW"},
+			wantMessage: "object_name is not supported",
 		},
 		{
 			name:        "missing principal",
@@ -230,19 +258,61 @@ func TestProjectPermission(t *testing.T) {
 	}
 }
 
+// A named object that does not exist yet has no id to predict.
+func TestProjectPermissionNamedObject(t *testing.T) {
+	desired := PermissionState{ObjectType: "cluster-policies", ObjectName: "pinned-runtime", GroupName: "users", PermissionLevel: "CAN_USE"}
+
+	projected := projectPermission(&desired)
+
+	if projected.ObjectID != "" || projected.ObjectName != "pinned-runtime" {
+		t.Errorf("object = %q/%q, want an empty id and the desired name", projected.ObjectID, projected.ObjectName)
+	}
+	assertExistTrue(t, projected.Exist)
+}
+
 func TestPermissionNotFoundState(t *testing.T) {
-	in := PermissionState{ObjectType: "jobs", ObjectID: "123", GroupName: "users", PermissionLevel: "CAN_VIEW"}
-	got := permissionNotFoundState(&in)
-	want := PermissionState{ObjectType: "jobs", ObjectID: "123", GroupName: "users"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("not-found state = %+v, want %+v (identity only, no level)", got, want)
+	for _, identity := range []PermissionState{
+		{ObjectType: "jobs", ObjectID: "123", GroupName: "users"},
+		{ObjectType: "warehouses", ObjectName: "analytics", GroupName: "users"},
+		{ObjectType: "warehouses", ObjectID: "abc", ObjectName: "analytics", GroupName: "users"},
+	} {
+		in := identity
+		in.PermissionLevel = "CAN_VIEW"
+		if got := permissionNotFoundState(&in); !reflect.DeepEqual(got, identity) {
+			t.Errorf("not-found state = %+v, want %+v (identity only, no level)", got, identity)
+		}
+	}
+}
+
+// An object_id is taken as given, so no lookup and no client is needed.
+func TestResolvePermissionObjectByID(t *testing.T) {
+	for _, in := range []PermissionState{
+		{ObjectType: "jobs", ObjectID: "123"},
+		{ObjectType: "warehouses", ObjectID: "abc", ObjectName: "analytics"},
+	} {
+		got, err := resolvePermissionObject(t.Context(), in)
+		if err != nil {
+			t.Fatalf("resolvePermissionObject(%+v) error = %v", in, err)
+		}
+		if !reflect.DeepEqual(got, in) {
+			t.Errorf("resolvePermissionObject() = %+v, want the input %+v", got, in)
+		}
 	}
 }
 
 func TestPermissionObjectKey(t *testing.T) {
-	state := PermissionState{ObjectType: "cluster-policies", ObjectID: "ABC"}
-	if got := state.objectKey(); got != "object_type=cluster-policies object_id=ABC" {
-		t.Errorf("object key = %q", got)
+	tests := []struct {
+		want  string
+		state PermissionState
+	}{
+		{state: PermissionState{ObjectType: "cluster-policies", ObjectID: "ABC"}, want: "object_type=cluster-policies object_id=ABC"},
+		{state: PermissionState{ObjectType: "cluster-policies", ObjectName: "pinned"}, want: "object_type=cluster-policies object_name=pinned"},
+		{state: PermissionState{ObjectType: "cluster-policies", ObjectID: "ABC", ObjectName: "pinned"}, want: "object_type=cluster-policies object_id=ABC"},
+	}
+	for _, tt := range tests {
+		if got := tt.state.objectKey(); got != tt.want {
+			t.Errorf("objectKey() = %q, want %q", got, tt.want)
+		}
 	}
 }
 
@@ -376,7 +446,7 @@ func TestPermissionDeleteWhatIfValidation(t *testing.T) {
 
 // An export without the object returns nothing, before any client is created.
 func TestPermissionExportWithoutObject(t *testing.T) {
-	for _, filter := range []PermissionState{{}, {ObjectType: "jobs"}, {ObjectID: "123"}, {GroupName: "users"}} {
+	for _, filter := range []PermissionState{{}, {ObjectType: "jobs"}, {ObjectID: "123"}, {GroupName: "users"}, {ObjectType: "warehouses", ObjectName: "analytics"}} {
 		got, err := (&PermissionHandler{}).Export(t.Context(), filter)
 		if err != nil {
 			t.Errorf("Export(%+v) error = %v", filter, err)
