@@ -974,8 +974,11 @@ unique-name generators to avoid collisions.
 - **Calling `dsc.Logger.*f` directly** — always use the localized wrappers
   (`logDebugf`/`logInfof`/`logDebug`), and register new `Msg*` constants in
   `localizedMessages`.
-- **Skipping `NEXT_CHANGELOG.md`** — the changelog-guard workflow fails PRs
-  that don't update it.
+- **Wrong changelog entries** — `NEXT_CHANGELOG.md` is only for changes to
+  what users install (the executable, manifests, or packages). Documentation,
+  test, and CI changes stay out: any entry there is enough to cut a release,
+  and the site publishes from `main` without one. No workflow checks for a
+  missing entry; changelog-guard only blocks direct edits to `CHANGELOG.md`.
 - **Using `optional()` for a field that must always be sent** — a false
   boolean or zero integer built with `optional()` is silently dropped from
   the request; use `new(v)` (see `read_only`, `auto_stop_mins`, `active`).

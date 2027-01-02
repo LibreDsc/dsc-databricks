@@ -9,6 +9,7 @@ on:
       - '.github/*.md'
       - '.github/FUNDING.yml'
       - 'docs/**'
+      - 'overrides/**'
       - 'mkdocs.yml'
       - 'tests/**'
 

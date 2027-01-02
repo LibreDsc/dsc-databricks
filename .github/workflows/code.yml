@@ -9,6 +9,7 @@ on:
       - '.github/*.md'
       - '.github/FUNDING.yml'
       - 'docs/**'
+      - 'overrides/**'
       - 'mkdocs.yml'
   pull_request:
     paths-ignore:
@@ -18,6 +19,7 @@ on:
       - '.github/*.md'
       - '.github/FUNDING.yml'
       - 'docs/**'
+      - 'overrides/**'
       - 'mkdocs.yml'
 
 concurrency:

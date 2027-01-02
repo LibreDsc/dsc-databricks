@@ -41,8 +41,9 @@ This project uses a changelog-driven release process inspired by the
 
 - **Do not edit `CHANGELOG.md` directly.** It is managed automatically by the
   release workflow.
-- When your PR introduces a user-facing change, add a bullet point to the
-  appropriate section in `NEXT_CHANGELOG.md`:
+- When your PR changes what users install (the executable, the resource
+  manifests, or the packages), add a bullet point to the appropriate section in
+  `NEXT_CHANGELOG.md`:
 
   | Section            | When to use                            |
   |--------------------|----------------------------------------|
@@ -50,6 +51,12 @@ This project uses a changelog-driven release process inspired by the
   | Bug Fixes          | Bug fixes                              |
   | Dependency Updates | Dependency version bumps               |
 
+- Leave documentation, test, and CI changes out. The documentation site
+  publishes from `main` on its own, without a release; describe those changes
+  in the commit or pull request.
+- The release workflow prepares the next minor version. When only bug fixes or
+  dependency updates are pending, change the heading in `NEXT_CHANGELOG.md` to
+  a patch version, for example `v0.10.1`.
 - If no section fits, add a new `### Section Name` heading.
 - Keep each entry on one line, however long. The text becomes the GitHub
   release notes, which render every line break. Markdown linting skips both
@@ -68,7 +75,8 @@ This project uses a changelog-driven release process inspired by the
 - Include a clear description of what the PR does and why.
 - Add or update tests where applicable.
 - Ensure `go vet` and `golangci-lint` pass before submitting.
-- Update `NEXT_CHANGELOG.md` for user-facing changes.
+- Update `NEXT_CHANGELOG.md` when the PR changes what users install, not for
+  documentation.
 
 ## Code style
 
