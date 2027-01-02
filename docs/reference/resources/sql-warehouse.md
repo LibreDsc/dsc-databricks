@@ -89,12 +89,12 @@ Pass the instance as `--input` to [dsc resource set][23].
 
 ## See also
 
-- [SqlWarehousePermission][01]
+- [Permission][01]
 - [Cluster][02]
 - [How to export existing resources][03]
 
 <!-- Link references -->
-[01]: sql-warehouse-permission.md
+[01]: permission.md
 [02]: cluster.md
 [03]: ../../how-to/export-resources.md
 [23]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/set.md

@@ -68,7 +68,15 @@ var expectedRequired = map[string][]string{
 	"LibreDsc.Databricks/WorkspaceBinding":        {"securable_name", "securable_type", "workspace_id"},
 	"LibreDsc.Databricks/NotificationDestination": {}, // id OR display_name
 	"LibreDsc.Databricks/IpAccessList":            {}, // list_id OR label
-	"LibreDsc.Databricks/Permission":              {"object_id", "object_type"},
+	"LibreDsc.Databricks/Permission":              {"object_type"},
+}
+
+// expectedDeprecations pins which resources are deprecated and what the engine
+// tells their users. No other resource may carry a message: the engine prints
+// it as a warning on every use.
+var expectedDeprecations = map[string]string{
+	"LibreDsc.Databricks/ClusterPolicyPermission": "Use LibreDsc.Databricks/Permission instead, with object_type 'cluster-policies' and the policy_id as object_id or the policy_name as object_name.",
+	"LibreDsc.Databricks/SqlWarehousePermission":  "Use LibreDsc.Databricks/Permission instead, with object_type 'warehouses' and the warehouse_id as object_id or the warehouse_name as object_name.",
 }
 
 // schemaDoc is the subset of the generated JSON Schema the tests assert on.
@@ -192,6 +200,21 @@ func assertManifestConventions(t *testing.T, manifest *dsc.Manifest) {
 		code := strconv.Itoa(int(rule.Code))
 		if manifest.ExitCodes[code] != rule.Description {
 			t.Errorf("exitCodes[%s] = %q, want %q", code, manifest.ExitCodes[code], rule.Description)
+		}
+	}
+}
+
+func TestManifestDeprecations(t *testing.T) {
+	m := newTestManager(t)
+
+	for resourceType := range expectedDeprecations {
+		if !slices.Contains(m.ResourceTypes(), resourceType) {
+			t.Errorf("deprecated resource type %s not registered", resourceType)
+		}
+	}
+	for _, manifest := range m.Manifests() {
+		if want := expectedDeprecations[manifest.Type]; manifest.DeprecationMessage != want {
+			t.Errorf("%s: deprecationMessage = %q, want %q", manifest.Type, manifest.DeprecationMessage, want)
 		}
 	}
 }

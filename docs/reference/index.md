@@ -24,7 +24,7 @@ resource type is prefixed with `LibreDsc.Databricks/`.
 | [`AccountServicePrincipal`][38] | Manage Databricks account-level service principals        | Yes         |
 | [`Cluster`][12]                 | Manage Databricks compute clusters                        | No          |
 | [`ClusterPolicy`][24]           | Manage Databricks cluster policies                        | No          |
-| [`ClusterPolicyPermission`][35] | Manage Databricks cluster policy permissions              | No          |
+| [`ClusterPolicyPermission`][35] | Deprecated, use [`Permission`][43] instead                | No          |
 | [`InstancePool`][36]            | Manage Databricks instance pools                          | No          |
 | [`GlobalInitScript`][37]        | Manage Databricks global init scripts                     | No          |
 | [`Permission`][43]              | Manage one principal's permission on a workspace object   | No          |
@@ -34,7 +34,7 @@ resource type is prefixed with `LibreDsc.Databricks/`.
 | [`SecretScope`][15]             | Manage Databricks secret scopes                           | Yes         |
 | [`SecretAcl`][27]               | Manage Databricks secret ACLs                             | Yes         |
 | [`SqlWarehouse`][28]            | Manage Databricks SQL warehouses                          | No          |
-| [`SqlWarehousePermission`][29]  | Manage Databricks SQL warehouse permissions               | No          |
+| [`SqlWarehousePermission`][29]  | Deprecated, use [`Permission`][43] instead                | No          |
 | [`WorkspaceConf`][30]           | Manage Databricks workspace configuration                 | No          |
 | [`WorkspaceSetting`][31]        | Manage Databricks workspace-level settings                | No          |
 | [`AccountSetting`][33]          | Manage Databricks account-level settings                  | No          |

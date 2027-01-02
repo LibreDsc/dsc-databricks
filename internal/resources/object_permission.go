@@ -10,7 +10,20 @@ import (
 // Helpers shared by the resources that manage one principal's permission on
 // one workspace object through the generic permissions API
 // (/api/2.0/permissions/{type}/{id}): Permission, SqlWarehousePermission and
-// ClusterPolicyPermission.
+// ClusterPolicyPermission. The last two are deprecated in favor of Permission.
+
+// permissionResourceType is the one recommended resource for permissions on
+// workspace objects.
+const permissionResourceType = "LibreDsc.Databricks/Permission"
+
+// permissionDeprecationMessage is the manifest's deprecationMessage for a
+// permission resource that covers a single object type. The engine shows it as
+// a warning on every use, so it names the replacement and how to fill it in:
+// the object type, and where the two properties that identify the object go.
+func permissionDeprecationMessage(objectType, idProperty, nameProperty string) string {
+	return fmt.Sprintf("Use %s instead, with object_type '%s' and the %s as object_id or the %s as object_name.",
+		permissionResourceType, objectType, idProperty, nameProperty)
+}
 
 // permissionPrincipal names the principal a permission entry applies to. At
 // most one field is meaningful; when several are set the user wins over the

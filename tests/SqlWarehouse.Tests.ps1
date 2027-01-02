@@ -271,6 +271,11 @@ Describe 'Databricks SQL Warehouse Resource' -Tag 'Databricks', 'SqlWarehouse' -
             $result.type | Should -Be 'LibreDsc.Databricks/SqlWarehousePermission'
         }
 
+        It 'should be deprecated in favor of Permission' {
+            $result = dsc resource list LibreDsc.Databricks/SqlWarehousePermission | ConvertFrom-Json
+            $result.deprecationMessage | Should -Match 'LibreDsc\.Databricks/Permission'
+        }
+
         It 'should report correct capabilities' {
             $result = dsc resource list LibreDsc.Databricks/SqlWarehousePermission | ConvertFrom-Json
             $result.capabilities | Should -Contain 'get'

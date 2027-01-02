@@ -57,7 +57,9 @@ ClusterPolicyPermission, Repo, Secret, SecretScope, SecretAcl, SqlWarehouse,
 SqlWarehousePermission, WorkspaceConf, WorkspaceSetting, AccountSetting,
 WorkspaceAssignment, InstancePool, GlobalInitScript, AccountServicePrincipal,
 GitCredential, WorkspaceBinding, NotificationDestination, IpAccessList,
-Permission.
+Permission. ClusterPolicyPermission and SqlWarehousePermission are deprecated
+in favor of Permission, which looks up `object_name` for the object types in
+`permissionNameLookups` (`permission.go`).
 
 ## Architecture
 
@@ -310,6 +312,11 @@ func secretScopeConfig() dsc.ResourceConfig {
   case-insensitive with `*` wildcards). `dsc.ExportFilterNative` when Export
   really uses the filter (Permission, GitCredential); add `ExportSchema`
   only when that filter cannot satisfy the instance schema's required list.
+- `DeprecationMessage` only on a resource that has a replacement. The engine
+  (3.2 and later) prints it as a warning on every operation, so it names the
+  replacement and how to fill it in. Pin it in `expectedDeprecations`
+  (`register_test.go`) and add a *Deprecated* admonition and a migration
+  section to the reference page. A deprecated resource stays registered.
 - `SchemaOptions.AllowAdditionalProperties: true` for every resource — the
   rdk default emits `additionalProperties: false`, which we do not want.
 - Never set `ResourceConfig.Schema` (the full-replacement escape hatch);

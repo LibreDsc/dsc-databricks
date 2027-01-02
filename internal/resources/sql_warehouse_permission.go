@@ -62,6 +62,8 @@ func sqlWarehousePermissionConfig() dsc.ResourceConfig {
 		Tags:        []string{"databricks", "sqlwarehouse", "permissions", "sql"},
 		SetReturn:   dsc.SetReturnStateAndDiff,
 		ExitCodes:   databricksExitCodes(),
+		// Permission covers SQL warehouses too and is the recommended one.
+		DeprecationMessage: permissionDeprecationMessage(warehousePermissionObjectType, "warehouse_id", "warehouse_name"),
 		// Export walks every warehouse and ignores its filter argument, so the
 		// engine filters the results.
 		ExportFilter: dsc.ExportFilterEngine,

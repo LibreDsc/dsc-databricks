@@ -77,6 +77,7 @@ Describe 'Databricks Permission Resource' -Tag 'Databricks', 'Permission' -Skip:
             $result.'$schema' | Should -Be 'https://json-schema.org/draft/2020-12/schema'
             $result.properties.object_type | Should -Not -BeNullOrEmpty
             $result.properties.object_id | Should -Not -BeNullOrEmpty
+            $result.properties.object_name | Should -Not -BeNullOrEmpty
             $result.properties.permission_level | Should -Not -BeNullOrEmpty
         }
 
@@ -94,10 +95,11 @@ Describe 'Databricks Permission Resource' -Tag 'Databricks', 'Permission' -Skip:
             $result.properties.service_principal_name | Should -Not -BeNullOrEmpty
         }
 
-        It 'should require the object type and id' {
+        It 'should require the object type only, because object_id or object_name identifies the object' {
             $result = dsc resource schema -r LibreDsc.Databricks/Permission | ConvertFrom-Json
             $result.required | Should -Contain 'object_type'
-            $result.required | Should -Contain 'object_id'
+            $result.required | Should -Not -Contain 'object_id'
+            $result.required | Should -Not -Contain 'object_name'
         }
     }
 
@@ -201,6 +203,78 @@ Describe 'Databricks Permission Resource' -Tag 'Databricks', 'Permission' -Skip:
         }
     }
 
+    # The entry granted above, addressed by the name of the policy.
+
+    Context 'Object name lookup' -Tag 'Get', 'ObjectName' {
+        BeforeEach {
+            if (-not $script:testPolicyId) { Set-ItResult -Skipped -Because 'the policy fixture was not created' }
+        }
+
+        It 'should find the permission by object_name and return the object_id' {
+            $inputJson = @{
+                object_type = $script:objectType
+                object_name = $script:testPolicyName
+                group_name  = 'users'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource get -r LibreDsc.Databricks/Permission --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState._exist | Should -Be $true
+            $result.actualState.object_id | Should -Be $script:testPolicyId
+            $result.actualState.object_name | Should -Be $script:testPolicyName
+            $result.actualState.permission_level | Should -Be 'CAN_USE'
+        }
+
+        It 'should report no change when set by object_name again' {
+            $inputJson = @{
+                object_type      = $script:objectType
+                object_name      = $script:testPolicyName
+                group_name       = 'users'
+                permission_level = 'CAN_USE'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource set -r LibreDsc.Databricks/Permission --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.afterState.object_id | Should -Be $script:testPolicyId
+            $result.changedProperties | Should -BeNullOrEmpty
+        }
+
+        It 'should return _exist=false for an object_name that does not exist' {
+            $inputJson = @{
+                object_type = $script:objectType
+                object_name = New-TestClusterPolicyName
+                group_name  = 'users'
+            } | ConvertTo-Json -Compress
+
+            $result = dsc resource get -r LibreDsc.Databricks/Permission --input $inputJson | ConvertFrom-Json
+            $LASTEXITCODE | Should -Be 0
+            $result.actualState._exist | Should -Be $false
+        }
+
+        It 'should fail to set a permission on an object_name that does not exist' {
+            $inputJson = @{
+                object_type      = $script:objectType
+                object_name      = New-TestClusterPolicyName
+                group_name       = 'users'
+                permission_level = 'CAN_USE'
+            } | ConvertTo-Json -Compress
+
+            dsc resource set -r LibreDsc.Databricks/Permission --input $inputJson 2>$null | Out-Null
+            $LASTEXITCODE | Should -Not -Be 0
+        }
+
+        It 'should reject object_name for an object type without name lookup' {
+            $inputJson = @{
+                object_type = 'jobs'
+                object_name = 'nightly'
+                group_name  = 'users'
+            } | ConvertTo-Json -Compress
+
+            dsc resource get -r LibreDsc.Databricks/Permission --input $inputJson 2>$null | Out-Null
+            $LASTEXITCODE | Should -Not -Be 0
+        }
+    }
+
     # A cluster policy supports CAN_USE only, so there is no second level to
     # move the entry to. The update path is the same PATCH as the create path:
     # setting the existing entry again must succeed and report no change (see
@@ -243,6 +317,20 @@ Describe 'Databricks Permission Resource' -Tag 'Databricks', 'Permission' -Skip:
             $result.results[0].result.afterState.group_name | Should -Be 'admins'
             $result.results[0].result.afterState.permission_level | Should -Be 'CAN_USE'
             $result.results[0].result.afterState.object_id | Should -Be $script:testPolicyId
+        }
+
+        It 'should predict a grant on a named object that does not exist yet' {
+            $policyName = New-TestClusterPolicyName
+            $result = Invoke-DscWhatIf -ResourceType 'LibreDsc.Databricks/Permission' -Properties @{
+                object_type      = $script:objectType
+                object_name      = $policyName
+                group_name       = 'users'
+                permission_level = 'CAN_USE'
+            }
+            $LASTEXITCODE | Should -Be 0
+            $result.results[0].result.afterState._exist | Should -Be $true
+            $result.results[0].result.afterState.object_name | Should -Be $policyName
+            $result.results[0].result.afterState.object_id | Should -BeNullOrEmpty
         }
 
         It 'should not have granted the permission' {

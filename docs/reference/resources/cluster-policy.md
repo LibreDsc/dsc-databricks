@@ -85,12 +85,12 @@ Apply the document with [dsc config set][31].
 - [Cluster][01]
 - [Command line][02]
 - [Exit codes][03]
-- [ClusterPolicyPermission][04]
+- [Permission][04]
 
 <!-- Link references -->
 [01]: cluster.md
 [02]: ../cli.md
 [03]: ../exit-codes.md
-[04]: cluster-policy-permission.md
+[04]: permission.md
 [25]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/resource/delete.md
 [31]: https://github.com/PowerShell/DSC/blob/main/docs/reference/cli/config/set.md
