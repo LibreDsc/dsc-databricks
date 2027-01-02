@@ -1,5 +1,5 @@
-github.com/LibreDsc/dsc-go-rdk v0.3.0 h1:qqTynHO/erTbow/+ZvLf0OQlzsqqC+/W6cE94z7IbWY=
-github.com/LibreDsc/dsc-go-rdk v0.3.0/go.mod h1:W4sigtGkBwNWULQKHZQ7DNpg5Au9ZiLkEX8YcOi2ovc=
+github.com/LibreDsc/dsc-go-rdk v0.3.1 h1:dtLDiG/9bIa/IlCw5+DkBD+qYSiAGTj9mmUi4jeJ/Dk=
+github.com/LibreDsc/dsc-go-rdk v0.3.1/go.mod h1:W4sigtGkBwNWULQKHZQ7DNpg5Au9ZiLkEX8YcOi2ovc=
 github.com/databricks/databricks-sdk-go v0.165.0 h1:b9tFvqDQTegM0vuf6BBp0g8xI9Xn/8mBsBl8kqAE2KE=
 github.com/databricks/databricks-sdk-go v0.165.0/go.mod h1:C5LNgGe6hGuRrTwoxFmuup3XtQQEaqtq0e+K8IFDIS4=
 github.com/databricks/sdk-go/accessmanagement v0.14.0 h1:AqqN93QJjWZKz0HnXh9n1iZdAMNN0rV95ljfGwO0NUM=
