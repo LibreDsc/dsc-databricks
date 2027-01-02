@@ -1,5 +1,12 @@
 # Version changelog
 
+## Release v0.10.1 (2027-01-02)
+
+### Bug Fixes
+
+- `NotificationDestination` waits after a create or a rename until the destination can be found by its `display_name`. The listing of the API can lag behind for a moment, and a `get` or `test` that followed immediately reported the destination as missing, while a second `set` could create a duplicate.
+
+
 ## Release v0.10.0 (2027-01-01)
 
 ### Notable Changes
